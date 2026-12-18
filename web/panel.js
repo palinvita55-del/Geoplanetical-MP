@@ -1,0 +1,222 @@
+// Geoplanetical Coop • the window exists only in the launched game process.
+function mountCoop(adapters,version,styles){
+  const wire=coopWire(),emit=globalThis.__gcSend;
+  const root=document.createElement('div');
+  root.id='geoplanetical-coop';
+  document.body.appendChild(root);
+  const el=root.attachShadow({mode:'open'});
+  const node=(tag,text='',cls='')=>{
+    const item=document.createElement(tag);item.textContent=text;item.className=cls;return item;
+  };
+  const btn=(title,fn,cls='')=>{
+    const item=node('button',title,cls);item.type='button';item.onclick=fn;return item;
+  };
+  const line=(...children)=>{const row=node('div','','line');row.append(...children);return row};
+  function write(packet){
+    const text=wire.pack(packet);
+    const size=384*1024;
+    for(let i=0;i<text.length;i+=size)emit((i+size<text.length?'1':'0')+text.slice(i,i+size));
+  }
+
+  let state={mode:'off'},info=null,shown=false,noticeTimer,lobby=null;
+  const pane=node('section'),offerPanel=node('section'),offers=node('div'),toast=node('div');
+  const progress=node('div'),bar=node('progress'),caption=node('span');
+  progress.id='gc-progress';progress.hidden=true;progress.setAttribute('role','status');
+  bar.max=100;progress.append(caption,bar);let progressTimer;
+  const content=node('div'),heading=node('h2'),kicker=node('div','','eyebrow');
+  pane.id='room-window';pane.hidden=true;pane.setAttribute('role','dialog');
+  heading.id='coop-heading';pane.setAttribute('aria-labelledby',heading.id);
+  toast.id='toast';toast.hidden=true;toast.setAttribute('role','status');
+  offerPanel.id='offers';offerPanel.hidden=true;offerPanel.append(node('h3','Дипломатия'),offers);
+  const header=node('header');
+  const group=node('div');group.append(kicker,heading);
+  const closeButton=btn('×',()=>setVisible(false),'close subtle');
+  closeButton.setAttribute('aria-label','Свернуть');
+  header.append(group,closeButton);pane.append(header,content);
+  el.append(node('style',styles),toast,offerPanel,pane,progress);
+  const {button:tab,layout,connection}=mountMultiplayerButton(el,pane,()=>setVisible(!shown));
+  tab.setAttribute('aria-expanded','false');
+  for(const name of ['keydown','keyup','keypress','wheel','pointerdown','pointerup','click','mousedown','mouseup','dblclick','contextmenu']) {
+    root.addEventListener(name,event=>event.stopPropagation());
+  }
+  pane.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();setVisible(false);tab.focus()}
+  });
+  const note=text=>{
+    toast.textContent=text;
+    toast.hidden=false;
+    clearTimeout(noticeTimer);
+    noticeTimer=setTimeout(()=>toast.hidden=true,5500);
+  };
+  const tools={node,btn,line,send:write,announce:note,room:()=>state,shown:()=>shown,tab};
+  const selector=createCampaignSelector(()=>state,write,()=>setVisible(false),note);
+  const chat=createRoomChat(tools);
+  const windows=coopWindows({...tools,el,header,pane,offers:offerPanel,setVisible,layout});
+  const login=coopLogin(tools,adapters,()=>shown&&state.mode==='off'&&!window.__geo?.getSim?.());
+  const backup=coopBackups(tools);
+  const viewer=worldObserver({...tools,el,selector,setVisible});
+  function setVisible(value){
+    shown=value;
+    pane.hidden=!shown;
+    tab.setAttribute('aria-expanded',String(shown));
+    if(shown){paint();chat.read();layout()}
+  }
+
+  function paint(){
+    const active=state.mode!=='off';
+    pane.classList.toggle('wide',active);
+    kicker.textContent=active?(state.mode==='host'?'Ведущий':'Гость')+'   /   '+(state.server?.title||'Подключение'):'Geoplanetical  /  '+version;
+    heading.textContent=active?((info||viewer.active())?'Участники и чат':'Лобби'):'Мультиплеер';
+    if(!active) {
+      lobby=null;
+      if(shown)content.replaceChildren(window.__geo?.getSim?.()
+          ? node('p','Вернитесь в главное меню, чтобы создать сессию или подключиться к ведущему.')
+          : login.form(paint));
+    } else if(!lobby) lobby=buildLobby({...tools,backup,content,selector,chat,close:()=>setVisible(false),details:()=>info});
+    else lobby.update();
+    if(shown){layout();windows.fit()}
+  }
+  let queue='', signature='';
+  const describe = (term, card) => {
+    switch (term.type) {
+      case 'annex': return 'Уступка территорий — ' + card.provinces.join(', ');
+      case 'truce': return 'Перемирие на ' + term.years + ' лет';
+      case 'status_change': return 'Изменение статуса · ' + term.goalId;
+      case 'operation_end': return 'Завершение операции';
+      case 'disarm': return 'Разоружение';
+      case 'renounce_claims': return 'Отказ от претензий';
+      case 'return_occupied': return 'Возврат занятых территорий';
+      default: return term.type;
+    }
+  };
+
+  function paintOffers() {
+    const cards = info?.offers ?? [];
+    const key = JSON.stringify(cards);
+    if (signature === key) return;
+    signature = key;
+    offerPanel.hidden = cards.length === 0;
+    offers.replaceChildren();
+    for (const card of cards) {
+      const row = node('article');
+      const heading = card.received ? (card.counter ? 'Встречные условия' : 'Предложение мира') : 'Мир предложен';
+      row.append(node('h2', heading), node('p', card.sender + ' → ' + card.recipient));
+      const terms = node('ul');
+      for (const demand of card.demands) terms.append(node('li', describe(demand, card)));
+      if (card.demands.length === 0) terms.append(node('li', 'Мир без дополнительных требований'));
+      row.append(terms, node('small', 'Можно ответить до дня ' + card.until + ' включительно'));
+      if (card.received) {
+        row.append(line(
+          btn('Принять', () => bridge.answer(card.id, 'accept'), 'main fill'),
+          btn('Отклонить', () => bridge.answer(card.id, 'refuse'), 'fill')
+        ));
+        row.append(btn('Предложить свои условия', () => bridge.counter(card), 'fill'));
+      } else {
+        row.append(line(btn('Отозвать предложение', () => bridge.answer(card.id, 'withdraw'), 'fill')));
+      }
+      if (offers.childElementCount) offers.append(node('hr'));
+      offers.append(row);
+    }
+  }
+
+  function explain(command, result) {
+    if (command === 'coop.answer' && result.ok) {
+      note(result.withdrawn ? 'Предложение отозвано' : result.accepted ? 'Мир заключён' : 'Предложение отклонено');
+      return;
+    }
+    const warnings = {
+      superseded: 'Эти условия больше не действуют. Проверьте новое предложение.',
+      pending: 'Переговоры уже идут. Откройте карточку, чтобы изменить условия.',
+      mandate: 'Для переговоров нужны полномочия правительства.',
+      wrong_side: 'Ответить может только получатель предложения.',
+      absent: 'Ожидаем возвращения второго правительства.',
+      expired: 'Срок предложения истёк.',
+      war_changed: 'Состав участников войны изменился.',
+      use_negotiation: 'Отправьте предложение через окно мирных переговоров.',
+      cooldown: 'Повторное предложение можно отправить с игрового дня ' + result.until + '.'
+    };
+    if (Object.hasOwn(warnings, result.reasonId)) note(warnings[result.reasonId]);
+    else if (command === 'coop.answer') note('Проверьте условия и состав правительства.');
+  }
+
+  const bridge = connectGamePort({
+    room: () => state, output: write, notice: note, onResult: explain,
+    display(value) {
+      const redraw = !value || !info || value.party !== info.party || value.key !== info.key ||
+        value.executive !== info.executive || value.day !== info.day;
+      info = value;
+      backup.tick(info);
+      paintOffers();
+      if (redraw) paint();
+    }
+  });
+
+  let starting=false;
+  function receiveRoom(packet) {
+    const old=state;
+    state=packet;
+    connection(state);
+    const active=state.mode==='host'||state.mode==='join';
+    const me=state.people?.find(p=>p.id===state.self);
+    const watch=state.mode==='join'&&state.live&&me?.inGame&&me.observer;
+    if(state.back&&!me&&viewer.active())return;
+    if(viewer.active()&&!watch)viewer.leave();
+    bridge.listen(active&&!watch);
+    if(!active){
+        starting=false;info=null;selector.catalog([]);chat.reset();paintOffers();paint();return;
+    }
+    if(state.mode==='join'&&!state.live&&old.live&&info){
+        note('Ведущий вышел из кампании. Вернитесь в главное меню.');
+        info=null;paintOffers();
+    }
+    if(state.back){bridge.resume();note('Соединение восстановлено.')}
+    if(old.mode==='off'){login.joined();toast.hidden=true;setVisible(true)}
+    else paint();
+    if(watch){starting=false;viewer.enter();return}
+    const go=me?.ready && me.choice && !me.observer && (!me.key||me.returning) && state.link &&
+        (state.mode==='host' ? state.stage==='loading' && !state.restoring : state.stage==='live');
+    if(!go)starting=false;
+    else if(!starting && !info){
+        starting=true;
+        void selector.begin(me.choice);
+    }
+  }
+
+  setInterval(()=>{
+    if(!state.link||!state.live||!info||state.mode!=='join')return;
+    const sim=window.__geo?.getSim?.();
+    if(!sim)return;
+    const proof=coopSignature(sim.readView('shell'),sim.readView('player.control'));
+    write({kind:'telemetry',value:{stamp:info.stamp,day:sim.day,proof}});
+  },1300);
+  return (chunk,more)=>{
+    queue+=chunk;if(more)return;
+    const text=queue;queue='';
+    const packet=wire.unpack(text);
+    switch(packet.kind){
+      case 'game': bridge.receive(packet.msg); break;
+      case 'world': viewer.receive(packet); break;
+      case 'note': note(packet.text); break;
+      case 'servers':login.results(packet.items);break;
+      case 'recent':login.history(packet.items);break;
+      case 'refresh':bridge.resume();note('Получаем актуальное состояние карты…');break;
+      case 'metrics':
+        for(const m of packet.records){
+          const seat=state.people?.find(p=>p.id===m.id);
+          if(seat){seat.ping=m.ms;seat.lag=m.lag}
+        }
+        connection(state);if(shown)lobby?.metrics();break;
+      case 'progress':
+        clearTimeout(progressTimer);progress.hidden=false;
+        bar.value=Math.max(0,packet.value);bar.hidden=packet.value<0;
+        caption.textContent=packet.label+(packet.value>=0?' · '+packet.value+'%':'');
+        if(packet.value===100||packet.value<0)progressTimer=setTimeout(()=>progress.hidden=true,3200);
+        break;
+      case 'chat': chat.append(packet.row); break;
+      case 'history': chat.restore(packet.rows); break;
+      case 'catalog': selector.catalog(packet.items);lobby?.refresh();break;
+      case 'offline': state.link=false;connection(state);note('Связь потеряна. Переподключение…');paint();break;
+      case 'room': receiveRoom(packet);break;
+    }
+  };
+}

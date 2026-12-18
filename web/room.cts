@@ -1,0 +1,594 @@
+// Authoritative host: a connected player can only send a whitelisted game request.
+// Rust owns sockets. Only a host instance creates a simulation worker.
+const os=require('node:os'),crypto=require('node:crypto'),net=require('node:net');
+const {start}=require('./sim.cts');
+const wire=require('./wire.js');
+const {createLobby}=require('./lobby.cts');
+const personal=require('./personal.cts');
+const directory=require('./directory.cts');
+const profiles=require('./profile.cts');
+const sync=require('./sync.cts');
+const PROTOCOL='gc-'+require('../mod/mod.json').version+'/27483098/v5';
+const port=41941;
+const fresh=()=>crypto.randomBytes(20).toString('hex');
+const nameOf=(x:any)=>String(x||'Игрок').replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069<>]/g,'').trim().slice(0,24)||'Игрок';
+const permissions = require('./access.js')();
+const refusal:Record<string,string> = {
+  observer:'Наблюдатель может только просматривать игру.',
+  owner: 'Это действие доступно только ведущему.',
+  unknown: 'Команда отсутствует в протоколе сессии.',
+  seat: 'Сначала выберите страну и партию.',
+  loading: 'Ведущий ещё загружает кампанию.',
+  country: 'Некорректная страна.',
+  party: 'Некорректная партия.',
+  views: 'Некорректный список экранов.'
+};
+const rejected=(rid:number,message:string)=>({protocolVersion:2,sessionEpoch:1,commitRevision:0,type:'response',requestId:rid,ok:false,error:{message}});
+function interfaces(){
+ const all:any[]=[];
+ for(const [name,rows] of Object.entries(os.networkInterfaces()) as any)for(const r of rows||[])
+   if(r.family==='IPv4'&&!r.internal)all.push({name,ip:r.address});
+ const rank=(name:string)=>/radmin|vpn|virtual|vethernet/i.test(name)?2:/ethernet|wi-fi|wlan|беспровод/i.test(name)?0:1;
+ all.sort((a,b)=>rank(a.name)-rank(b.name));
+ return [...all,{name:'Этот компьютер',ip:'127.0.0.1'}];
+}
+function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any,options:any={}){
+ let mode='off',name='',invite:any,login:any,session='',ticket='',link=false,live=false;
+ let host:any=null,attempts=0,timer:any,serial=0;
+ let leaving=false;
+ let receiving:any=null,localCountry='',watching=false;
+ let worldBusy=false;
+ const seats=new Map<string,any>(),pending=new Map<number,any>();
+ const say=(text:string)=>deliver({kind:'note',text});
+ let lobby=createLobby(seats);
+ const profile=options.profile||profiles.profile();
+ const mods=directory.signature(options.mods||[]);
+ let server:any=null,publicAddress='',seed='',advertiser:any,scanner:any,day=0;
+ let resumedCold=false,report:any=null,archived:any[]=[],lastPause=-Infinity;
+ const now=()=>Date.now();
+ const cancelDiscovery=()=>{advertiser?.();advertiser=null;scanner?.();scanner=null};
+ function roster(){
+    return archived.map(({name,key,party,observer}:any)=>({name,key,party,observer}));
+ }
+ function assignPrevious(seat:any){
+    if(seat.id==='0'||seat.key||seat.observer||seat.choice?.observer)return;
+    const saved=archived.find(s=>!s.host&&s.identity===seat.identity);
+    if(!saved)return;
+    const different=seat.choice?.key!==saved.key||seat.choice?.party!==saved.party||
+        !!seat.choice?.observer!==!!saved.observer;
+    if(different && !lobby.choose(seat,saved.key,saved.party,!!saved.observer)){
+       seat.ready=false;
+       if(seat.conn)send(seat.conn,{kind:'note',text:'Восстановлена роль из сохранения. Проверьте выбор и нажмите «Готов».'});
+    }
+ }
+ function updateProgress(value:number,label:string){
+    deliver({kind:'progress',value,label});
+ }
+ function refresh(seat:any){
+    if(!host||!live||!seat?.key||!seat.online||seat.refreshing)return;
+    seat.refreshing=true;
+    const instance=host;
+    void instance.send(seat.id,'coop.resume',{}).then((r:any)=>{
+       if(instance!==host||!r.ok)return;
+       const ack=seat.ack,behind=seat.behind;
+       sync.resetView(seat);seat.ack=ack;seat.behind=behind;
+       if(seat.conn)send(seat.conn,{kind:'refresh'});
+    }).catch(()=>{}).finally(()=>{seat.refreshing=false});
+ }
+ function pauseFor(seat:any){
+    if(!host||!live||seat.observer||now()-lastPause<12000)return;
+    lastPause=now();
+    void host.send('0','clock.setSpeed',{speedIdx:0,manual:true}).catch(()=>{});
+    broadcast({kind:'note',text:'Пауза. Игрок «'+seat.name+'» отстаёт. Дождитесь синхронизации.'});
+ }
+ function inspect(seat:any,sample:any){
+    const state=sync.check(seat,sample,day);
+    if(state.lag!=null)seat.lag=state.lag;
+    if(state.repair)refresh(seat);
+    if(state.critical)pauseFor(seat);
+ }
+ function probe(){
+    if(mode!=='host')return;
+    const records:any[]=[];
+    for(const seat of seats.values()){
+       if(!seat.conn||!seat.online)continue;
+       if(live&&seat.key&&seat.lastAck&&now()-seat.lastAck>16000&&day>(seat.ack??seat.joinDay??day)){
+          pauseFor(seat);refresh(seat);
+       }
+       if(!seat.probe||now()-seat.probe>11000){
+          seat.probe=now();send(seat.conn,{kind:'probe',at:seat.probe,day});
+       }
+       records.push({id:seat.id,ms:seat.ping,lag:seat.lag||0});
+    }
+    if(records.length)broadcast({kind:'metrics',records,day});
+ }
+ function broadcast(packet:any) {
+    deliver(packet);
+    for(const seat of seats.values()) if(seat.conn && seat.online) send(seat.conn,packet);
+ }
+ // Observers have lobby seats only. One read per update serves all of them.
+ async function sendWorld(){
+   if(mode!=='host'||!host||!live||worldBusy)return;
+   const viewers=[...seats.values()].filter(s=>s.online&&s.observer&&s.conn);
+   if(!viewers.length)return;
+   const instance=host,round=lobby.snapshot().round;
+   const version=viewers.every(s=>s.worldVersion===viewers[0].worldVersion)?viewers[0].worldVersion:null;
+   worldBusy=true;
+   try{
+     const result=await instance.send('0','coop.world',{version});
+     if(!live||host!==instance||round!==lobby.snapshot().round)return;
+     if(!result.ok)throw Error(result.error?.message);
+     if(!result.payload)return;
+     const body=wire.pack({kind:'world',round,view:result.payload});
+     for(const s of viewers){
+        if(!s.online||!s.observer||seats.get(s.id)!==s||s.worldVersion===result.payload.version)continue;
+        transport({cmd:'send',id:s.conn,body});
+        s.worldVersion=result.payload.version;
+     }
+   }catch(error:any){
+     if(instance===host&&live)console.error('Observer world',String(error.message).slice(0,160));
+   }finally{worldBusy=false}
+ }
+ function publish(){
+   if(mode==='host'&&live)lobby.enterObservers();
+   const summary = {...lobby.snapshot(),server,previous:roster()};
+   deliver({kind:'room',mode,name,live,invite,link,self:session,...summary});
+   if(mode==='host') for(const s of seats.values()) {
+      if(s.conn && s.online)send(s.conn,{kind:'people',live,...summary});
+   }
+   if(live)void sendWorld();
+ }
+ function lobbyAction(s:any, msg:any) {
+    if(!s?.online)return;
+    const warn=(text:string)=>s.conn?send(s.conn,{kind:'note',text}):say(text);
+    let issue;
+    switch(msg.action) {
+      case 'chat': {
+        const {row,error}=lobby.message(s,msg.text);
+        if(error)return warn(error);
+        broadcast({kind:'chat',row});
+        return;
+      }
+      case 'pick': issue=lobby.choose(s,msg.key,msg.party,msg.observer===true);break;
+      case 'ready': issue=lobby.mark(s,msg.value,msg.choice);break;
+      case 'start': issue=lobby.launch(s);break;
+      case 'unwatch':
+        if(!s.observer)return;
+        lobby.leaveMap(s);s.worldVersion=null;break;
+      case 'failed':
+        if(s.key || s.observer || s.booting)return;
+        lobby.cancel(s);break;
+      default:return;
+    }
+    if(issue)return warn(issue);
+    publish();
+ }
+ function send(id:string,msg:any){transport({cmd:'send',id,body:wire.pack(msg)})}
+ function stopTransfer(seat:any){
+    seat.stream?.stop();
+    seat.stream=null;seat.captureId=0;
+ }
+ function finishGuestSave(result:any){
+    if(!receiving)return;
+    const seq=receiving.requestId;
+    receiving.stop();
+    receiving=null;
+    updateProgress(result.ok?100:-1,result.ok?'Передано, идёт запись':'Передача прервана');
+    const original=pending.get(seq);
+    pending.delete(seq);
+    if(original!==undefined)deliver({kind:'game',msg:{...result,requestId:original}});
+ }
+ function abortGuestSave(text:string){
+    if(!receiving)return;
+    const seq=receiving.requestId;
+    if(link)send('host',{kind:'save-cancel',requestId:seq});
+    finishGuestSave(rejected(seq,text));
+ }
+ function receiveBlock(packet:any){
+    if(!receiving || packet.requestId!==receiving.requestId)return;
+    try {
+       const response=receiving.push(packet);
+       if(!response)updateProgress(receiving.percent(),'Получение сохранения');
+       send('host',{kind:'save-ack',requestId:packet.requestId,index:packet.index});
+       if(response)finishGuestSave(response);
+    }catch{abortGuestSave('Передача прервана. Повторите сохранение для себя.')}
+ }
+ function reply(id:string,m:any) {
+   if(id==='0')return deliver({kind:'game',msg:m});
+   const s=seats.get(id);
+   if(s?.online&&s.conn)send(s.conn,{kind:'game',msg:m});
+ }
+ function init(){
+   host=start(game,(id:string,msg:any)=>{
+      if(msg.eventId==='session.ready'||msg.eventId==='boot.phase')reply('0',msg);
+      else if(msg.eventId!=='closing.steps')reply(id,msg);
+   },(err:string)=>{live=false;lobby.leaveMap(seats.get('0'));publish();say('Ошибка симуляции: '+err)});
+   const instance=host;
+   instance.send('0','coop.catalog',{}).then((response:any)=>{
+      if(instance!==host)return;
+      if(!response.ok || !response.payload?.length) throw Error('Каталог стран недоступен.');
+      lobby.install(response.payload);
+      broadcast({kind:'catalog',items:lobby.available()});
+      publish();
+   }).catch((error:any)=>{if(instance===host)say(error.message)});
+
+ }
+ // Request numbers are scoped to a seat and survive a socket reconnect.
+ // Consume each number before awaiting the worker, even for refused requests.
+ async function processRequest(seat:any, message:any) {
+   const requestId = message?.requestId;
+   if (!seat || !Number.isSafeInteger(requestId) || requestId < 1) return;
+   const owner = seat.id === '0';
+   const connection = seat.conn;
+   const engine = host;
+   const stillHere = () => engine === host && seats.get(seat.id) === seat &&
+      (connection === seat.conn || seat.captureId === requestId);
+   const respond = (answer:any) => {
+     if (stillHere()) reply(seat.id, {...answer, requestId});
+   };
+   const reject = (text:string) => respond(rejected(requestId, text));
+   if (!engine) return reject(refusal.loading);
+   if (!owner) {
+     if (requestId <= seat.last) return reject('Команда уже обработана.');
+     seat.last = requestId;
+   }
+   if (!owner && (seat.observer||seat.choice?.observer))return reject(refusal.observer);
+   if (seat.busy >= 32) return reject('Слишком много одновременных запросов.');
+
+   let {command, payload = {}} = message;
+   const decision = permissions.route(
+      {host: owner, seated: Boolean(seat.key), active: live, observer:seat.observer}, command, payload
+   );
+   if (decision === 'read-clock') {
+      command = 'clock.pulse';
+      payload = {dtSeconds: 0};
+   } else if (decision !== 'allow') return reject(refusal[decision]);
+
+   // Only the two role selectors and the requested views can cross a guest boot.
+   if (!owner && command === 'session.boot') {
+      payload = {
+         playerKey: payload.playerKey,
+         playerControl: {partyId: payload.playerControl?.partyId},
+         viewSubscriptions: payload.viewSubscriptions ?? []
+      };
+   }
+   if (command === 'domain.call' && (typeof payload?.methodId !== 'string' ||
+       payload.methodId.length > 96 || !Array.isArray(payload.args))) return reject(refusal.unknown);
+
+   if (command === 'session.boot') {
+      const problem=lobby.authorizeBoot(seat,payload);
+      if (problem) {
+         if (!seat.booting && !seat.key && (owner || live)) {
+             lobby.cancel(seat);
+             publish();
+         }
+         return reject(problem);
+      }
+      if(owner){
+         archived=profile.restore(payload.savePayload?.meta);
+         day=0;lastPause=-Infinity;
+         if(payload.savePayload)publish();
+      }
+   }
+   const exporting=!owner && command==='save.snapshot';
+   if(exporting){
+      if(seat.captureId || seat.stream)return reject('Уже создаётся личная копия.');
+      seat.captureId=requestId;
+      payload={};
+   }
+   seat.busy++;
+   try {
+      if (command === 'session.shutdown') {
+         if (owner) {
+            live=false;archived=[];
+            for(const player of seats.values()){stopTransfer(player);player.worldVersion=null}
+         }else {
+            stopTransfer(seat);
+            if (live && seat.key) await engine.send(seat.id, 'coop.release', {});
+         }
+         if (stillHere()) {lobby.leaveMap(seat);sync.resetView(seat);publish()}
+         respond({protocolVersion: 2, type: 'response', ok: true, payload: {closed: true}});
+         return;
+      }
+
+      const op=command==='session.boot'&&seat.reopen?'coop.reopen':command;
+      const response = await engine.send(seat.id, op, payload ?? {});
+      if(response.ok && stillHere()){
+         const status=['clock.pulse','clock.setSpeed'].includes(command)?response.payload:response.payload?.status;
+         if(status?.coop){
+            day=Math.max(day,status.day);
+            if(!owner)sync.filterViews(seat,status,command!=='clock.pulse');
+         }
+         if(!owner && command==='view.subscribe')seat.hashes?.delete(payload.viewId);
+         if(owner && command==='save.snapshot')profile.save(response.payload.meta,[...seats.values()]);
+      }
+      if(exporting && response.ok){
+         if(!stillHere() || seat.captureId!==requestId)return;
+         if(!live || !seat.key)return reject('Кампания завершена.');
+         const stream=personal.sender({...response,requestId},seat.key,
+            (block:any)=>{if(seat.conn&&seat.online)send(seat.conn,block)},()=>{
+               if(seat.stream!==stream)return;
+               stopTransfer(seat);
+               if(seat.online)reply(seat.id,rejected(requestId,'Истекло время передачи личной копии.'));
+            });
+         seat.stream=stream;
+         if(seat.online)stream.fill();else stream.pause();
+         return;
+      }
+      if (!response.ok) console.error('Simulation', command, String(response.error?.message).slice(0,200));
+      if (command === 'session.boot' && stillHere()) {
+         if (response.ok) {
+            lobby.joined(seat,response.payload.status.coop);
+            seat.joinDay=day;seat.lastAck=now();seat.ack=day;
+            if(owner){
+              live=true;
+              for(const p of seats.values())assignPrevious(p);
+            }
+         } else lobby.cancel(seat);
+         publish();
+      }
+      respond(response);
+   } catch (error:any) {
+      if (command==='session.boot' && stillHere()) {lobby.cancel(seat);publish()}
+      reject(error.message);
+   } finally {
+      if(exporting&&seat.captureId===requestId)seat.captureId=0;
+      seat.busy--;
+   }
+ }
+ function guestDispatch(m:any) {
+   if(watching)return deliver({kind:'game',msg:rejected(m.requestId,refusal.observer)});
+   if(!link||!session)return deliver({kind:'game',msg:rejected(m.requestId,'Нет соединения с ведущим')});
+   if(m.command==='session.boot'&&m.payload?.savePayload)return deliver({kind:'game',msg:rejected(m.requestId,'Выйдите из лобби, чтобы загрузить личную копию.')});
+   if(m.command==='session.shutdown')abortGuestSave('Вы вышли из кампании.');
+   const seq=++serial;
+   if(m.command==='save.snapshot'){
+      if(receiving||!live||!localCountry)return deliver({kind:'game',msg:rejected(m.requestId,
+        receiving?'Уже создаётся личная копия.':'Дождитесь загрузки кампании.')});
+      updateProgress(0,'Подготовка личной копии');
+      receiving=personal.receiver(seq,localCountry,()=>abortGuestSave('Истекло время передачи. Повторите сохранение.'));
+   }
+   pending.set(seq,m.requestId);
+   send('host',{kind:'request',req:{command:m.command,payload:m.command==='save.snapshot'?{}:m.payload,requestId:seq}});
+ }
+ function disconnected(){
+   if(leaving){reset();return}
+   link=false;
+   if(receiving){
+      receiving.pause();updateProgress(receiving.percent(),'Ждём восстановления связи');
+   }
+   for (const [seq,id] of pending) {
+      if(receiving?.requestId===seq)continue;
+      pending.delete(seq);
+      const msg = rejected(id, 'Соединение прервано. Проверьте результат команды после возврата.');
+      deliver({kind:'game', msg:{...msg, error:{...msg.error, interrupted:true}}});
+   }
+   deliver({kind:'offline'});
+   if(ticket&&attempts<20){
+     attempts++;clearTimeout(timer);
+     timer=setTimeout(()=>{if(mode==='join'&&!link)transport(login)},Math.min(8000,1000+attempts*700));
+   }else {abortGuestSave('Передача прервана.');say('Соединение закрыто. Вернитесь в меню и подключитесь снова.')}
+ }
+ function connected(id:string){
+    if(mode==='join'){
+       send('host',{kind:'hello',protocol:PROTOCOL,mods,name,ticket,identity:profile.identity,cold:resumedCold,
+          transfer:receiving?{requestId:receiving.requestId,index:receiving.index}:null});
+       return;
+    }
+    const timer=setTimeout(()=>{if(![...seats.values()].some(p=>p.conn===id))transport({cmd:'drop',id})},12000);timer.unref();
+ }
+ function incoming(id:string,body:string){
+   if(mode==='host'){
+     // Guests send plain JSON only. Binary payloads are reserved for game views from the host.
+     const msg=JSON.parse(body);
+     if(!msg||typeof msg!=='object')return;
+     if(msg.kind==='hello'){
+       const deny=(reason:string)=>send(id,{kind:'denied',reason});
+       if([...seats.values()].some(p=>p.conn===id))return transport({cmd:'drop',id});
+       if(msg.protocol!==PROTOCOL)return deny('Разные версии игры или мультиплеера. Нужна сборка 27483098 и одинаковый мод.');
+       if(msg.mods!==mods)return deny('Список или версии активных модов не совпадают с ведущим.');
+       if(!profiles.valid(msg.identity))return deny('Неверный профиль игрока.');
+       let s=msg.ticket&&[...seats.values()].find(p=>p.ticket===msg.ticket&&p.identity===msg.identity&&p.id!=='0');
+       if(msg.ticket&&!s)return deny('Место освобождено. Подключитесь ещё раз для выбора новой роли.');
+       if(!s&&seats.size>=server.limit)return deny('В сессии нет свободных мест.');
+       if(!s){
+          s={id:fresh(),ticket:fresh(),identity:msg.identity,name:nameOf(msg.name),last:0,busy:0};
+          seats.set(s.id,s);
+       }
+       if(s.conn)transport({cmd:'drop',id:s.conn});
+       s.conn=id;s.online=true;s.probe=0;s.ping=undefined;s.lag=0;s.worldVersion=null;
+       sync.resetView(s);
+       s.reopen=!!(msg.cold&&s.key&&live);
+       if(s.reopen){s.booting=false;s.ready=true}
+       if(!msg.ticket&&live)assignPrevious(s);
+       if(msg.ticket&&live&&s.key&&!s.reopen)void host.send(s.id,'coop.resume',{}).catch(()=>transport({cmd:'drop',id}));
+       // A reconnect may precede the worker finishing the snapshot.
+       const pendingCopy=s.stream?.requestId||s.captureId;
+       const canContinue=!!(pendingCopy&&!msg.cold&&msg.transfer?.requestId===pendingCopy);
+       send(id,{kind:'welcome',ticket:s.ticket,session:s.id,live,server,seq:s.last,canContinue,
+           items:lobby.available(),history:lobby.history()});
+       if(!canContinue)stopTransfer(s);
+       else if(s.stream&&!s.stream.resume(msg.transfer.index)){
+           stopTransfer(s);send(id,{kind:'game',msg:rejected(msg.transfer.requestId,'Не удалось продолжить передачу. Сохранитесь заново.')});
+       }
+       publish();return;
+     }
+     const s=[...seats.values()].find(p=>p.conn===id&&p.online);
+     if(!s)return;
+     if(msg.kind==='save-ack'||msg.kind==='save-cancel'){
+        if(msg.kind==='save-cancel' && s.captureId===msg.requestId)s.captureId=0;
+        if(s.stream && s.stream.requestId===msg.requestId &&
+           (msg.kind==='save-cancel'||s.stream.ack(msg.index)))stopTransfer(s);
+        return;
+     }
+     if(msg.kind==='probe-ack'&&s.probe===msg.at){
+        s.ping=Math.min(99999,Math.max(1,now()-s.probe));s.probe=0;
+        if(live)inspect(s,msg.report);
+        return;
+     }
+     if(msg.kind==='resync'){
+        if(!s.refreshed||now()-s.refreshed>4000){
+           s.refreshed=now();
+           if(s.observer){s.worldVersion=null;void sendWorld()}
+           else refresh(s);
+        }
+        return;
+     }
+     if(msg.kind==='lobby'){lobbyAction(s,msg);return}
+     if(msg.kind==='ping'){send(id,{kind:'pong'});return}
+     if(msg.kind==='leave'){release(s);return}
+     if(msg.kind==='request'&&msg.req)void processRequest(s,msg.req).catch(()=>transport({cmd:'drop',id}));
+     return;
+   }
+   if(mode!=='join'||id!=='host')return;
+   const msg=wire.unpack(body);
+   if(msg.kind==='denied'){
+      profile.leave(publicAddress);ticket='';abortGuestSave('Сессия завершена.');reset();
+      say(msg.reason||'Не удалось подключиться.');return
+   }
+   if(msg.kind==='probe'&&link){
+      send('host',{kind:'probe-ack',at:msg.at,report:report&&now()-report.time<4500?report.value:null});return;
+   }
+   if(link&&['metrics','refresh'].includes(msg.kind)){deliver(msg);return}
+   if(msg.kind==='welcome'){
+      const back=!!ticket&&!resumedCold;
+      session=msg.session;ticket=msg.ticket;server=msg.server;
+      resumedCold=false;serial=Math.max(msg.seq||0,serial);
+      profile.joined({address:publicAddress,code:seed,ticket,title:server.title,locked:server.locked});
+      deliver({kind:'recent',items:profile.history()});
+      if(receiving&&!msg.canContinue)abortGuestSave('Передача истекла. Повторите сохранение.');
+      link=true;live=!!msg.live;attempts=0;clearTimeout(timer);
+      deliver({kind:'room',mode,live,name,link,people:[],self:session,back,server});
+      deliver({kind:'catalog',items:msg.items});
+      deliver({kind:'history',rows:msg.history});
+   }else if(msg.kind==='people'&&link){
+      const me=msg.people?.find((p:any)=>p.id===session);localCountry=me?.key||'';watching=!!(me?.observer&&me.inGame&&msg.live);
+      profile.role(publicAddress,me);server=msg.server;
+      if(!msg.live||!localCountry)abortGuestSave('Кампания завершена.');
+      live=!!msg.live;deliver({kind:'room',mode,live,name,link,self:session,stage:msg.stage,server,previous:msg.previous,
+          round:msg.round,people:msg.people,canStart:msg.canStart});
+   }else if(msg.kind==='world'&&link&&watching){
+      deliver(msg);
+   }else if(link && ['catalog','chat','note'].includes(msg.kind)){
+      deliver(msg);
+   }else if(msg.kind==='save-block'&&link){
+      receiveBlock(msg);
+   }else if(msg.kind==='game'&&link){
+      const m=msg.msg;
+      if(m.type==='response'){
+        if(!pending.has(m.requestId))return;
+        if(receiving && receiving.requestId===m.requestId){
+           if(!m.ok)finishGuestSave(m);
+           else abortGuestSave('Неподдерживаемый формат передачи сохранения.');
+           return;
+        }
+        const orig=pending.get(m.requestId);pending.delete(m.requestId);m.requestId=orig;
+      }
+      deliver({kind:'game',msg:m});
+   }
+ }
+ function release(s:any){
+   stopTransfer(s);
+   seats.delete(s.id);
+   if(s.conn)transport({cmd:'drop',id:s.conn});
+   if(host&&live&&s.key)void host.send(s.id,'coop.release',{}).catch(()=>{});
+   publish();
+ }
+ function reset(){
+    clearTimeout(timer);
+    leaving=false;
+    cancelDiscovery();server=null;archived=[];resumedCold=false;report=null;day=0;
+    for (const seat of seats.values())stopTransfer(seat);
+    receiving?.stop();receiving=null;localCountry='';watching=false;
+    transport({cmd:'reset'});
+    host?.stop();host=null;seats.clear();pending.clear();lobby=createLobby(seats);
+    mode='off';session='';ticket='';link=false;live=false;invite=null;attempts=0;publish();
+ }
+ function input(m:any){
+    if(m.kind==='lobby'){
+      if(mode==='host')lobbyAction(seats.get('0'),m);
+      else if(mode==='join'&&link)send('host',m);
+      else say('Дождитесь подключения к ведущему.');
+    }else if(m.kind==='game'){
+      if(mode==='host')void processRequest(seats.get('0'),m.msg).catch((e:any)=>say(e.message));
+      else if(mode==='join')guestDispatch(m.msg);
+      else deliver({kind:'game',msg:rejected(m.msg.requestId,'Сессия закрыта')});
+    }else if(m.kind==='browse'&&mode==='off'){
+      if(scanner)return;
+      scanner=directory.discover((items:any[])=>{
+         scanner=null;
+         if(mode==='off')deliver({kind:'servers',items:items.map(i=>({...i,compatible:i.protocol===PROTOCOL&&i.mods===mods}))});
+      },options.scanInterface);
+    }else if(m.kind==='history-clear'&&mode==='off'){
+      profile.clear();deliver({kind:'recent',items:[]});
+    }else if(m.kind==='telemetry' && mode==='join'){
+      report={value:m.value,time:now()};
+    }else if(m.kind==='resync'&&link&&live){
+      if(mode==='join')send('host',{kind:'resync'});
+      else if(mode==='host')refresh(seats.get('0'));
+    }else if(m.kind==='host'&&mode==='off'){
+      if(!interfaces().some(row=>row.ip===m.ip))return say('Выберите адаптер сети.');
+      seed=crypto.randomBytes(16).toString('hex').toUpperCase();
+      let secret;
+      try{secret=directory.key(seed,m.password??'')}catch(e:any){return say(e.message)}
+      name=nameOf(m.name);
+      const limit=Number.isInteger(m.limit)&&m.limit>=2&&m.limit<=8?m.limit:8;
+      server={title:nameOf(m.title?.trim()||'Сессия '+name),limit,locked:!!m.password,visible:!!m.visible&&!m.tunnel};
+      mode='opening';transport({cmd:'host',address:m.ip+':'+port,code:secret});
+    }else if(m.kind==='join'&&mode==='off'){
+      const [ip,p=String(port)]=String(m.address).trim().split(':');
+      if(!net.isIPv4(ip)||!Number.isInteger(+p)||+p<1||+p>65535)return say('Проверьте адрес ведущего.');
+      publicAddress=m.originalAddress||ip+':'+p;
+      seed=String(m.code||'').trim().replace(/[ -]/g,'').toUpperCase();
+      const last=profile.prior(publicAddress,seed);
+      ticket=last?.ticket&&now()-last.time<86400000?last.ticket:'';
+      resumedCold=!!ticket;
+      let secret;
+      try{secret=directory.key(seed,m.password??'')}catch(e:any){return say(e.message)}
+      name=nameOf(m.name);mode='join';
+      login={cmd:'join',address:ip+':'+p,code:secret};
+      transport(login);
+    }else if(m.kind==='leave'){
+      if(mode!=='join'||!link)return reset();
+      if(leaving)return;
+      // Wait until the host removes the seat and closes the socket.
+      // An immediate reset could discard the queued leave packet.
+      profile.leave(publicAddress);leaving=true;
+      clearTimeout(timer);
+      timer=setTimeout(reset,1500);
+      send('host',{kind:'leave'});
+    }else if(m.kind==='kick'&&mode==='host'&&m.id!=='0'&&seats.has(m.id))release(seats.get(m.id));
+ }
+ function network(e:any){
+   if(e.ev==='host'){
+      mode='host';link=true;invite={address:e.address,code:seed,combined:directory.invitation(e.address,seed)};session='0';
+      if(server.visible)advertiser=directory.announce(e.address.split(':')[0],()=>server&&({
+         ...server,live,protocol:PROTOCOL,mods,count:seats.size,code:seed
+      }),say);
+      seats.set('0',{id:'0',name,online:true,busy:0,last:0,identity:profile.identity});
+      publish();init();
+   }else if(e.ev==='error'){
+     if(mode==='join'&&ticket&&!resumedCold){disconnected();return}
+     if(mode==='opening'||mode==='join')reset();
+     say(/код|версия/.test(e.message)?'Проверьте код приглашения, пароль и версии мода.':e.message);
+   }else if(e.ev==='open')connected(e.id);
+   else if(e.ev==='close'){
+      if(mode==='join'&&e.id==='host')disconnected();
+      if(mode==='host'){
+         const s=[...seats.values()].find(p=>p.conn===e.id);
+         if(s){s.stream?.pause();s.online=false;s.conn=null;
+           if(!s.key&&!s.observer){s.ready=false;s.booting=false}
+           publish();
+           if(live&&s.key&&!s.observer)void host.send('0','clock.setSpeed',{speedIdx:0,manual:true}).catch(()=>{});
+         }
+      }
+   }else if(e.ev==='data'){
+      try{incoming(e.id,e.body)}catch(err){console.error('Неверное сообщение');transport({cmd:'drop',id:e.id})}
+   }
+ }
+ const ping=setInterval(probe,2400);
+ const worldTimer=setInterval(sendWorld,850);
+ ping.unref();worldTimer.unref();
+ return {input,network,history:profile.history,close:()=>{clearInterval(ping);clearInterval(worldTimer);reset()},drop:()=>transport({cmd:'drop',id:'host'})};
+}
+module.exports={createRoom,interfaces};

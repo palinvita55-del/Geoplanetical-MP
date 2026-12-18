@@ -1,0 +1,273 @@
+function buildLobby({node,btn,line,send,announce,room,close,selector,chat,content,details,backup}) {
+    const say=(action, fields={})=>send({kind:'lobby',action,...fields});
+    const owner=()=>room().mode==='host';
+    const self=()=>room().people?.find(p=>p.id===room().self);
+    const invite=node('div');
+    invite.id='invite';
+    const roster=node('div','','roster');
+    roster.id='players';
+    const count=node('span','','count');
+    const headline=line(node('h3','Участники'),count);
+
+    const search=node('input');
+    search.type='search'; search.id='search';search.placeholder='Поиск страны…';
+    search.setAttribute('aria-label','Поиск страны');
+    search.autocomplete='off';
+    const country=node('select'),party=node('select');
+    country.id='country';party.id='party';
+    const countries=node('label','Страна');
+    countries.htmlFor='country';countries.append(search,country);
+    const parties=node('label','Роль и партия');
+    parties.htmlFor='party';parties.append(party);
+    const pick=node('div','','selection');
+    const ready=btn('Готов',()=>{
+        const me=self();
+        if(me?.choice)say('ready',{choice:me.choice,value:!me.ready});
+    },'main fill');
+    ready.id='ready';
+    const start=btn('Начать игру',()=>say('start'),'main fill');
+    start.id='launch';
+    const observe=node('input');observe.type='checkbox';observe.id='observer';
+    const watching=node('label','','check');
+    watching.append(observe,node('span','Наблюдатель · без страны и партии'));
+    watching.hidden=owner();
+    observe.onchange=()=>{
+        search.value='';querying=false;
+        ready.disabled=true;observe.disabled=true;
+        countries.hidden=parties.hidden=observe.checked;
+        say('pick',{observer:observe.checked});
+    };
+    pick.append(watching,countries,parties,line(ready,start));
+
+    const description=node('small');
+    const load=btn('Загрузить сохранение',()=>{
+        const action=document.getElementById('btn-load');
+        if(!action || action.disabled || action.classList.contains('hidden')) {
+            close();
+            announce('Загрузите сохранение через главное меню игры.');
+            return;
+        }
+        close();
+        action.click();
+    },'subtle small');
+    const personal=btn('Сохранить для себя',()=>{
+        const action=document.getElementById('po-save');
+        if(!room().link)return announce('Сначала восстановите связь с ведущим.');
+        if(!action || action.disabled)return announce('Откройте сохранения в меню игры клавишей Esc.');
+        close();
+        action.click();
+    },'main');
+    personal.id='save-personal';
+    const stop=btn('Вернуться в лобби',()=>say('unwatch'),'main');
+    stop.id='stop-observing';
+    const left=node('div','','column');
+    const restore=btn('Обновить состояние карты',()=>send({kind:'resync'}),'small');
+    restore.id='resync';
+    const storage=node('div','','storage');
+    const capture=btn('Резервная копия',()=>backup.capture(),'main');
+    capture.id='make-backup';
+    const policy=node('select');policy.id='backup-period';
+    policy.setAttribute('aria-label','Период резервного копирования');
+    for(const n of [0,7,30,90])policy.add(new Option(n?'Каждые '+n+' дн.':'Вручную',String(n)));
+    policy.value=String(backup.interval());
+    policy.onchange=()=>backup.configure(Number(policy.value));
+    const backupStatus=node('small');
+    backup.render(()=>{backupStatus.textContent=backup.label();capture.disabled=backup.busy()});
+    storage.append(node('h3','Резервные копии'),line(capture,policy),backupStatus);
+    const previousSeats=node('details');
+    left.append(headline,roster,previousSeats,pick,personal,storage,restore,description,stop,load);
+    const cols=node('div','','columns');
+    cols.append(left,chat.area);
+    const exit=btn('Выйти',()=>send({kind:'leave'}),'small subtle');
+    const note=node('small');
+    const bottom=line(note,exit);bottom.id='bottom';
+    content.replaceChildren(invite,cols,bottom);
+
+    function fillCountries(selected) {
+        const list=selector.options(search.value);
+        const prompt=list.length?'Выберите страну':selector.countries.size?'Нет совпадений':'Получаем список стран…';
+        country.replaceChildren(new Option(prompt,''));
+        country.options[0].disabled=true;
+        for(const row of list)country.add(new Option(row.name,row.key));
+        country.value=selected || '';
+        if(country.selectedIndex<0)country.selectedIndex=0;
+    }
+    function fillParties(choice) {
+        const entry=selector.countries.get(choice?.key);
+        party.replaceChildren();
+        if(!entry)party.add(new Option('Сначала выберите страну',''));
+        else {
+            const ids=[entry.government,...entry.parties.filter(id=>id!==entry.government)];
+            for(const id of ids)party.add(new Option(selector.partyName(entry.key,id),id));
+            party.value=choice.party;
+        }
+    }
+    let previous='',querying=false;
+    search.oninput=()=>{
+        querying=!!search.value.trim();
+        fillCountries(querying?'':self()?.choice?.key);
+        ready.disabled=querying||!self()?.choice||!room().link;
+        party.disabled=querying||!self()?.choice||!room().link;
+        start.disabled=querying||!room().canStart;
+    };
+    search.onkeydown=e=>{
+        if(e.key==='Enter'&&!e.isComposing && country.options.length>1){
+            e.preventDefault();country.selectedIndex=1;country.onchange();
+        }
+    };
+    country.onchange=()=>{
+        const item=selector.countries.get(country.value);
+        if(!item)return;
+        search.value='';querying=false;
+        fillCountries(item.key);
+        const choice={key:item.key,party:item.government};
+        fillParties(choice);
+        ready.disabled=true;
+        start.disabled=true;
+        say('pick',choice);
+    };
+    party.onchange=()=>{
+        if(!country.value || !party.value)return;
+        ready.disabled=true;start.disabled=true;
+        say('pick',{key:country.value,party:party.value});
+    };
+    function inviteField(label,text) {
+        const box=node('label',label);
+        const value=node('code',text);
+        value.title='Нажмите, чтобы скопировать';
+        value.tabIndex=0;
+        value.setAttribute('role','button');
+        value.onclick=async()=>{
+            try {await navigator.clipboard.writeText(text);announce('Скопировано')}
+            catch {
+                const range=document.createRange();range.selectNodeContents(value);
+                const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+                announce('Скопируйте выделенный текст сочетанием Ctrl+C.');
+            }
+        };
+        value.onkeydown=e=>{if(e.key==='Enter')value.click()};
+        box.append(value);return box;
+    }
+    const rtt=new Map();
+    function metrics(){
+      for(const player of room().people||[]){
+        const field=rtt.get(player.id);
+        if(!field)continue;
+        field.textContent=!player.online?'—':player.id==='0'?'Хост':player.ping?player.ping+' мс':'…';
+        field.classList.toggle('away',player.lag>=3||player.ping>=250);
+        field.title=player.lag?'Отставание в игровых днях · '+player.lag:'Время отклика';
+      }
+    }
+    function banner(data){
+      const fallback=node('span',data?.code||'—','code');
+      if(!/^[A-Z]{2}$/.test(data?.code||''))return fallback;
+      const flag=node('img');flag.className='flag';flag.alt=data.code;flag.title=data.name;
+      flag.onerror=()=>flag.replaceWith(fallback);
+      const code=data.code.toLowerCase();
+      flag.src='flags/'+(['af','sy'].includes(code)?'override/':'')+code+'.svg';
+      return flag;
+    }
+    function update(reload=false) {
+        const state=room(),me=self();
+        const loading=state.stage==='loading';
+        const inGame=!!(me?.inGame || details());
+        const locked=!!(loading || !me?.online || !state.link);
+        const people=state.people||[];
+        invite.hidden=!owner()||!state.invite;
+        if(!invite.hidden && !invite.childElementCount){
+            const copy=btn('Скопировать приглашение',async()=>{
+              const value=room().invite?.combined;
+              if(!value)return;
+              try{await navigator.clipboard.writeText(value);announce('Приглашение скопировано. Пароль передайте отдельно.')}
+              catch{
+                let field=invite.querySelector('input');
+                if(!field){field=node('input');field.readOnly=true;invite.append(field)}
+                field.value=value;field.focus();field.select();announce('Нажмите Ctrl+C');
+              }
+            },'small');
+            copy.id='invite-copy';
+            invite.append(inviteField('Адрес ведущего',state.invite.address),inviteField('Код сессии',state.invite.code),copy);
+        }
+        const away=people.filter(p=>!p.online).length;
+        count.textContent=(away?'Без связи '+away+' · ':'')+people.length+' / '+(state.server?.limit||8);
+        count.title='Занято мест с учётом отключившихся участников';
+        previousSeats.hidden=!state.previous?.length;
+        if(!previousSeats.hidden){
+           previousSeats.replaceChildren(node('summary','Состав при сохранении'));
+           for(const old of state.previous){
+              const role=old.observer?'Наблюдатель':(selector.countries.get(old.key)?.name||old.key)+' / '+selector.partyName(old.key,old.party);
+              previousSeats.append(node('small',old.name+' · '+role));
+           }
+        }
+        rtt.clear();
+        const y=roster.scrollTop;
+        roster.replaceChildren();
+        for(const p of people) {
+            const mine=p.id===state.self;
+            const key=p.key||p.choice?.key;
+            const role=p.party||p.choice?.party;
+            const data=selector.countries.get(key);
+            const titles=node('div','','name');
+            const title=p.name+(p.id==='0'?' · ведущий':'')+(mine?' · вы':'');
+            const subtitle=p.observer?'Наблюдатель':key?(data?.name||key)+' / '+selector.partyName(key,role):'Выбирает роль';
+            titles.append(node('strong',title,mine?'me':''),node('small',subtitle));
+            titles.title=title+' — '+subtitle;
+            const status=!p.online?'Нет связи':p.inGame?(p.observer?'Смотрит':'В игре'):p.ready?loading||state.live?'Входит…':'Готов':'Не готов';
+            const badge=node('span',status,'status '+(!p.online?'away':p.ready?'good':'waiting'));
+            const ms=node('small','','rtt');rtt.set(p.id,ms);
+            const row=line(banner(data),titles,ms,badge);
+            if(mine)row.classList.add('mine');
+            if(owner()&&!mine&&!loading){
+                const remove=btn('×',()=>{
+                    if(confirm('Удалить игрока «'+p.name+'» из сессии?'))send({kind:'kick',id:p.id});
+                },'small subtle');
+                remove.title='Убрать игрока';remove.setAttribute('aria-label','Убрать '+p.name);row.append(remove);
+            }
+            roster.append(row);
+        }
+        roster.scrollTop=y;metrics();
+        const chosen=me?.choice;
+        const id=JSON.stringify(chosen||null);
+        if(reload || previous!==id) {
+            previous=id;
+            if(chosen?.observer||observe.checked){search.value='';querying=false}
+            fillCountries(chosen?.key);
+            fillParties(chosen);
+        }
+        observe.checked=!!chosen?.observer;
+        countries.hidden=parties.hidden=observe.checked;
+        pick.hidden=inGame;
+        stop.hidden=!me?.inGame||!me?.observer;stop.disabled=locked;
+        storage.hidden=!owner()||!inGame||!state.live;
+        restore.hidden=!inGame||!state.live;restore.disabled=locked;observe.disabled=locked;
+        personal.hidden=owner()||!!me?.observer||!state.live||!me?.key||!details();
+        personal.disabled=locked;
+        search.disabled=locked||observe.checked;country.disabled=locked||observe.checked||!selector.countries.size;
+        party.disabled=locked||observe.checked||!chosen||querying;
+        ready.textContent=me?.ready?'Снять готовность':state.live?(observe.checked?'Начать наблюдение':'Готов · войти'):'Готов';
+        ready.setAttribute('aria-pressed',String(!!me?.ready));
+        ready.classList.toggle('main',!me?.ready);
+        ready.disabled=locked||!chosen||querying;
+        start.hidden=!owner()||state.live;
+        start.disabled=locked||!state.canStart||querying;
+        const connected=state.link;
+        const readyCount=people.filter(p=>p.ready&&p.online).length;
+        description.textContent=!connected?'Восстанавливаем соединение…':inGame?
+            (me?.observer?'Вращайте глобус мышью. Наведите курсор на территорию для просмотра сведений.':owner()?'Вы управляете временем и загружаете общую кампанию. Гости могут делать личные копии.':
+              'Выберите имя и сохраните игру на этом компьютере. Чтобы продолжить в одиночку, загрузите копию из главного меню вне лобби.'):
+            loading?'Ведущий загружает кампанию…':observe.checked?'Откроется общая карта мира. Вам доступны наблюдение и чат.':state.live?'После подтверждения вы войдёте в действующую кампанию.':
+            'Можно выбрать одну страну вдвоём и играть за одну или разные партии.';
+        note.textContent=state.live?inGame?(me?.observer?'Режим наблюдения':'Для выхода вернитесь в главное меню.'):'Кампания уже началась':
+            'Готовы '+readyCount+' из '+people.length+(state.canStart&&!owner()?' · Ждём ведущего':'');
+        exit.hidden=inGame||loading;
+        exit.textContent=owner()?'Закрыть сессию':'Выйти из лобби';
+        const resume=document.getElementById('btn-load');
+        load.hidden=!owner()||state.live||loading||!document.getElementById('screen-menu')?.classList.contains('active')||
+            !resume||resume.classList.contains('hidden');
+        load.disabled=people.some(p=>p.id!=='0'&&(!p.online||!p.ready));
+        chat.update();
+    }
+    function refresh(){update(true)}
+    refresh();
+    return {update,refresh,metrics};
+}

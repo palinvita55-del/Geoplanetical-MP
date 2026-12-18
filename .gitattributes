@@ -1,0 +1,6 @@
+* text=auto eol=lf
+mod/mod.json -text
+*.exe binary
+*.dll binary
+*.zip binary
+*.png binary

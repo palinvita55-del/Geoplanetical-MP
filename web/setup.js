@@ -1,0 +1,96 @@
+// The menu supplies localized names. The host supplies playable ids and
+// their valid parties, so two clients may share a country or an exact role.
+function createCampaignSelector(room, write, close, announce) {
+    const countries = new Map();
+    const regions = new Intl.DisplayNames(['ru'], {type:'region'});
+    const normalize = s => String(s || '').toLocaleLowerCase('ru').replaceAll('ё','е').trim();
+    const titles = {
+        '643': {ER:'Единая Россия', KPRF:'КПРФ', LDPR:'ЛДПР', SR:'Справедливая Россия'},
+        '804': {SN:'Слуга народа', ES:'Европейская солидарность', BAT:'Батькивщина'}
+    };
+    function catalog(items) {
+        countries.clear();
+        const features = new Map((window.__geo?.world?.features || []).map(f=>[String(f.__key),f]));
+        for (const row of items) {
+            const feature = features.get(String(row.key));
+            if (!feature?.__playable) continue;
+            const code = String(feature.__a2 || '').toUpperCase();
+            const translated = /^[A-Z]{2}$/.test(code) ? regions.of(code) : '';
+            const name = translated && translated !== code ? translated : feature.__name || row.key;
+            const aliases = row.key==='643'?' РФ Россия Russia Российская Федерация Russian Federation':
+                row.key==='804'?' Україна Ukraine':row.key==='840'?' США USA':row.key==='826'?' Британия UK':'';
+            const terms = normalize([name, code, feature.__name, row.key, aliases].join(' '));
+            countries.set(row.key, {...row, name, code, terms});
+        }
+    }
+    function partyName(key, id) {
+        const label = titles[key]?.[id] || id;
+        return countries.get(key)?.government === id ? 'Правительство · '+label : label;
+    }
+    function options(query) {
+        const needle=normalize(query);
+        const words=needle.split(/\s+/);
+        const score=c=>{
+            if(!needle)return 0;
+            if(c.key===needle || c.code.toLowerCase()===needle || normalize(c.name)===needle)return 0;
+            const tokens=c.terms.split(/\s+/);
+            if(tokens.includes(needle))return 1;
+            if(c.terms.startsWith(needle))return 2;
+            return tokens.some(word=>word.startsWith(needle))?3:4;
+        };
+        return [...countries.values()].filter(c => words.every(w=>c.terms.includes(w)))
+            .sort((a,b)=>score(a)-score(b)||a.name.localeCompare(b.name, 'ru'));
+    }
+
+    let launching = false, authorizedClick = false;
+    const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+    const find = id => document.getElementById(id);
+    async function begin(choice) {
+        if(launching || !choice || choice.observer)return;
+        launching = true;
+        const initialRoom=room();
+        const matches=()=>room().link && room().self===initialRoom.self &&
+            room().round===initialRoom.round && room().stage===initialRoom.stage;
+        try {
+            if (window.__geo?.getSim?.()) throw Error('Для смены кампании вернитесь в главное меню.');
+            if (!find('screen-setup')?.classList.contains('active')) {
+                if (!find('screen-menu')?.classList.contains('active')) throw Error('Откройте главное меню игры.');
+                find('btn-new').click();
+                await sleep(680);
+            }
+            if (!matches()) throw Error('Состояние сессии изменилось.');
+            const ui=window.__geo.ui;
+            const data=ui._suByKey?.get(choice.key);
+            if(!data)throw Error('Выбранная страна недоступна на этом компьютере.');
+            ui._suPick(data);
+            if(ui._suPreview?.governmentPartyId===choice.party)ui._suChooseRole('government');
+            else {
+                ui._suChooseRole('party');
+                ui._suChooseParty(choice.party);
+            }
+            const start=find('btn-start');
+            for(let attempt=0;attempt<24 && start?.disabled;attempt++) await sleep(100);
+            if(!matches() || start?.disabled || !start || ui.setupPlayerControlIntent()?.partyId!==choice.party)
+                throw Error('Выбранная партия недоступна. Проверьте версии игры у участников.');
+            authorizedClick=true;
+            close();
+            start.click();
+        } catch(error) {
+            if (room().self===initialRoom.self && room().link) write({kind:'lobby',action:'failed'});
+            announce(error.message);
+        } finally {
+            authorizedClick=false;
+            launching=false;
+        }
+    }
+
+    // Do not allow the regular New Game button to bypass the lobby.
+    find('btn-start')?.addEventListener('click',event=>{
+        if (room().mode==='off' || authorizedClick) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        announce('Выберите роль и подтвердите готовность в окне «Мультиплеер».');
+    }, true);
+
+    return {catalog, options, countries, partyName, begin};
+}

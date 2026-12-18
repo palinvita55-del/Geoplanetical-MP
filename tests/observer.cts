@@ -1,0 +1,56 @@
+const d=require('../web/desktop.cts'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+async function check({page,evalUi,until,request,latest,log,pingVisible}:any){
+  const onGlobe='!sim && $.querySelector("#world-date").dataset.day==="0" && !$.querySelector("#world-bar").hidden && window.__geo.globe.interactive && !window.__geo.globe.selectedKey';
+  await until(onGlobe,'neutral global map without native player',45);
+  assert.ok(latest.people[1].observer&&latest.people[1].inGame&&!latest.people[1].key&&!latest.people[1].party);
+  assert.equal((await request('coop.info')).players.length,1);
+  const centered=await evalUi('const g=window.__geo.globe;return [innerWidth,innerHeight,g._mode,g.controls.enabled,g._choroTarget,$.querySelector("#world-wars").textContent,document.getElementById("screen-menu").style.display]');
+  log('globe',JSON.stringify(centered));
+  const capture=async (name:string)=>{
+     if(!process.argv.includes('--capture'))return;
+     const dir=path.join(__dirname,'..','build');
+     fs.mkdirSync(dir,{recursive:true});
+     await d.wait(1000);
+     const metrics=await page.send('Page.getLayoutMetrics');
+     const zoom=metrics.cssVisualViewport?.zoom||await evalUi('return devicePixelRatio');
+     const data=await page.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:Math.floor(centered[0]*zoom),height:Math.floor(centered[1]*zoom),scale:0.5}});
+     fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(data.data,'base64'));
+  };
+  await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:Math.floor(centered[0]/2),y:Math.floor(centered[1]/2)});
+  await d.wait(480);
+  log('hover',await evalUi('return [$.querySelector("#world-place").hidden,$.querySelector("#world-place").textContent,window.__geo.globe.hovered?.__key]'));
+  await capture('world-map');
+  assert.equal(centered[4],1);
+  const position=()=>evalUi('return window.__geo.globe.camera.position.toArray()');
+  const before=await position(),x=Math.round(centered[0]*0.5),y=Math.round(centered[1]*0.5);
+  const mouse=(type:string,left:number,buttons:number)=>page.send('Input.dispatchMouseEvent',{type,x:left,y,button:'left',buttons,clickCount:1});
+  await mouse('mousePressed',x,1);
+  for(let i=1;i<=6;i++){await mouse('mouseMoved',x+20*i,1);await d.wait(55)}
+  await mouse('mouseReleased',x+120,0);await d.wait(450);
+  const after=await position();
+  assert.ok(after.some((v:number,i:number)=>Math.abs(v-before[i])>0.001));
+  await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaY:-220,deltaX:0});
+  await d.wait(700);
+  assert.ok(Math.hypot(...await position())<Math.hypot(...after));
+  assert.ok(await evalUi('return '+onGlobe));
+  log('PASS free rotation and zoom, no selection');
+  await evalUi('$.querySelector("#tab").click()');
+  assert.ok(await evalUi('return $.querySelector("#save-personal").hidden && $.querySelector("#make-backup").parentNode.parentNode.hidden && !$.querySelector("#stop-observing").hidden'));
+  await evalUi('$.querySelector("#resync").click()');
+  await request('clock.advanceDays',{days:1});
+  await until('!sim && $.querySelector("#world-date").dataset.day==="1" && '+pingVisible,'observer follows host timeline',60);
+  await evalUi('$.querySelector("#stop-observing").click()');
+  await until('$.querySelector("#world-bar").hidden && !$.querySelector("#room-window").hidden && $.querySelector("#observer").checked && !$.querySelector("#ready").disabled && !document.getElementById("screen-menu").inert','observer returns to lobby',15);
+  assert.ok(await evalUi('return !$.querySelector("#country").offsetWidth && !$.querySelector("#party").offsetWidth'));
+  await capture('observer-lobby');
+  await evalUi('$.querySelector("#observer").click()');
+  await until('$.querySelector("#country").offsetWidth>0 && $.querySelector("#ready").disabled && !$.querySelector("#country").value','leave spectator clears country',15);
+  await evalUi('const c=$.querySelector("#country");c.value="643";c.dispatchEvent(new Event("change"))');
+  await until('!$.querySelector("#ready").disabled && $.querySelector("#party").value==="ER"','optional switch to Russia',20);
+  await evalUi('$.querySelector("#ready").click()');
+  await until('sim?.readView("shell")?.playerKey==="643" && $.querySelector("#world-bar").hidden','spectator now plays as Russia',105);
+  assert.equal((await request('coop.info')).players.length,2);
+  log('PASS independent spectator UI and LAN password');
+}
+module.exports={check};
