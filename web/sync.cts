@@ -43,28 +43,32 @@ function filterViews(seat:any,status:any,full=false){
     if(!seat.hashes)resetView(seat);
     if(views?.shell)seat.shell=views.shell;
     if(views?.['player.control'])seat.control=views['player.control'];
-    if(views&&Object.keys(views).length){
-        for(const [id,value] of Object.entries(views)){
+    const entries=views&&Object.entries(views);
+    if(entries?.length){
+        // The game merges status.views into the current subscription map.
+        // Reuse the same comparison for wire filtering and group signatures.
+        const changed=new Map<string,string|undefined>();
+        for(const [id,value] of entries){
+            let hash;
+            try{hash=crypto.hash('sha256',v8.serialize(value))}catch{hash=undefined}
+            if(full||!hash||seat.hashes.get(id)!==hash)changed.set(id,hash);
             if(/^(shell|hud|globe\.(structure|visual)|military(\.|$)|diplomacy(\.|$))/.test(id))seat.sample.set(id,value);
         }
-        seat.parts=signature.parts((id:string)=>seat.sample.get(id));
+        seat.parts=signature.parts((id:string)=>seat.sample.get(id),full?null:seat.parts,changed);
         const proof=signature(seat.shell,seat.control);
         const fingerprint=JSON.stringify(seat.parts);if(fingerprint!==seat.fingerprint||proof!==seat.signature||full||seat.stamp==null){
             seat.stamp=(seat.stampCounter||0)+1;seat.stampCounter=seat.stamp;
             seat.fingerprint=fingerprint;seat.signature=proof;
             advanceChecks(seat);
         }
+        for(const [id] of entries){
+            const hash=changed.get(id);
+            if(hash)seat.hashes.set(id,hash);
+            else if(changed.has(id))seat.hashes.delete(id);
+            else delete views[id];
+        }
     }
     status.coop.stamp=seat.stamp;
-    if(!views)return;
-    // The game merges status.views into the current subscription map.
-    // Avoid sending identical cached country, flag and map views repeatedly.
-    for(const [key,value] of Object.entries(views)){
-       let hash;
-       try{hash=crypto.hash('sha256',v8.serialize(value))}catch{seat.hashes.delete(key);continue}
-       if(!full && seat.hashes.get(key)===hash)delete views[key];
-       else seat.hashes.set(key,hash);
-    }
 }
 function check(seat:any,report:any,day:number,now=Date.now()){
     if(!seat.key || !seat.online || !report || !Number.isInteger(report.day))return {};

@@ -47,12 +47,14 @@ function mountMultiplayerButton(element, panel, toggle) {
     const ping=document.createElement('span');
     ping.id='tab-ping';
     button.append(emblem,label,ping,grip);
-    function connection(state){
+    function connection(state, waitingFor){
         const {status,text,hint}=multiplayerConnection(state);
-        button.dataset.connection=status;
+        const delayed=!!(state.link && state.live && waitingFor);
+        button.dataset.connection=delayed&&status==='good'?'slow':status;
         ping.hidden=!text;
         if(ping.textContent!==text)ping.textContent=text;
-        const description=hint?'Мультиплеер · '+hint:'Мультиплеер';
+        const description=(hint?'Мультиплеер · '+hint:'Мультиплеер')+
+            (delayed?' · Ждём синхронизации с игроком «'+waitingFor+'»':'');
         button.title=description+'\n'+moveHint;
         button.setAttribute('aria-label',description);
     }

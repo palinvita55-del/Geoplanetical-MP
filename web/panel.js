@@ -181,6 +181,7 @@ function mountCoop(adapters,version,styles){
     display(value) {
       const redraw = !value || !info || value.party !== info.party || value.key !== info.key ||
         value.executive !== info.executive || value.day !== info.day || value.signed?.[0]?.id !== info.signed?.[0]?.id;
+      if (value?.waitingFor !== info?.waitingFor) connection(state, value?.waitingFor);
       info = value;
       backup.tick(info);
       paintOffers();
@@ -202,7 +203,7 @@ function mountCoop(adapters,version,styles){
     state.peaceNote=changed?'':old.peaceNote;
     state.economy=localStorage.getItem('gc.low')==='on';
     tab.dispatchEvent(new CustomEvent('gc-layout',{detail:!!state.live}));
-    connection(state);
+    connection(state, state.live ? info?.waitingFor : null);
     map.restore(state.board?.markers,state.sentAt);
     if(state.mode==='host'&&state.people?.some(p=>p.waiting&&!old.people?.find(o=>o.id===p.id)))note('Запрос на вход · откройте «Комната».');
     if(state.board?.votes?.length>(old.board?.votes?.length||0))note('Нужно согласование решения · откройте «Команда».');
@@ -247,6 +248,7 @@ function mountCoop(adapters,version,styles){
     switch(packet.kind){
       case 'update-status':windows.updates.receive(packet);break;
       case 'game': bridge.receive(packet.msg); break;
+      case 'clock-sync': bridge.pullClock(packet.retry===true); break;
       case 'marker':map.receive(packet.marker,packet.sentAt);break;
       case 'voice':chat.audio.play(packet);break;
       case 'log':case 'receipt':case 'perf':case 'vault':desk.receive(packet);break;
@@ -261,7 +263,7 @@ function mountCoop(adapters,version,styles){
           const seat=state.people?.find(p=>p.id===m.id);
           if(seat){seat.ping=m.ms;seat.lag=m.lag;seat.jitter=m.jitter;seat.lost=m.lost;seat.errors=m.errors;seat.panel=m.panel}
         }
-        connection(state);if(shown)lobby?.metrics();break;
+        connection(state, state.live ? info?.waitingFor : null);if(shown)lobby?.metrics();break;
       case 'progress':
         clearTimeout(progressTimer);progress.hidden=false;
         bar.value=Math.max(0,packet.value);bar.hidden=packet.value<0;

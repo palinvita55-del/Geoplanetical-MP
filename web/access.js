@@ -43,9 +43,11 @@ module.exports = function createAccessPolicy() {
         if (!seated || !active) return 'seat';
         if (observer && ['domain.call','coop.answer','save.snapshot'].includes(command)) return 'observer';
         if (scope === 'clock' && !host) {
-            // The UI can request a pause when opening a dialog on a guest.
-            // Send it a read-only clock update instead of pausing everybody.
-            return command === 'clock.setSpeed' ? 'read-clock' : 'owner';
+            if(observer)return 'observer';
+            if(command!=='clock.setSpeed')return 'owner';
+            // Opening a dialog or loading a save must not pause the room.
+            if(body?.manual!==true)return 'read-clock';
+            return Number.isInteger(body.speedIdx)&&body.speedIdx>=0&&body.speedIdx<=3?'pause':'unknown';
         }
         return 'allow';
     }

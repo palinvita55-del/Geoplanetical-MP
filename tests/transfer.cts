@@ -24,7 +24,10 @@ async function check({client,until,log,wait}:any){
         assert.ok(proposal.pending);
         const decision=await b.request('coop.answer',{offer:proposal.id,decision:'accept'});
         assert.ok(decision.result.accepted);
-        await a.request('clock.advanceDays',{days:1});
+        await b.readDay(0);
+        const step=await a.request('clock.advanceDays',{days:1});
+        assert.equal(step.advanced,1);assert.equal(step.status.day,1);
+        await b.readDay(step.status.day);
         b.room.input({kind:'vault',action:'trust',value:true});
         await until(()=>a.state.room.people[1].trusted,'trust');
         a.room.input({kind:'vault',action:'transfer',id:b.state.room.self,handoff:true});

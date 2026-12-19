@@ -3,22 +3,25 @@
 // Local filenames, slot ids and overwrite decisions never go on the wire.
 const {createHash}=require('node:crypto');
 const wire=require('./wire.js');
-const blockSize=768*1024;
+// Saves share the ordered TCP stream with game commands and ping replies.
+const blockSize=128*1024;
 const binaryBlock=blockSize/4*3;
+const maxHeader=768*1024;
 const maxBytes=250*1024*1024;
 const maximum=256*1024*1024;
-const windowSize=3;
+const windowSize=2;
 const digest=(s:string)=>createHash('sha256').update(s,'utf8').digest('hex');
 const invalid=()=>Error('Личная копия получена не полностью. Повторите сохранение.');
 
-function validate(message:any,country:string){
+function validate(message:any,country:string,header=false){
     const value=message?.payload;
     const parts=value?.artifact?.parts;
     if(message?.type!=='response'||!message.ok||value?.meta?.playerKey!==country ||
        value.meta.nation?.key!==country || !Number.isSafeInteger(value.meta.inGameDay) ||
        !/^solo-[a-f0-9]{32}$/.test(value.meta.campaignId) ||
        !Array.isArray(parts)||parts.length!==8 ||
-       !parts.every((p:any)=>p?.bytes instanceof ArrayBuffer && p.bytes.byteLength>0))throw invalid();
+       !parts.every((p:any)=>header?Number.isSafeInteger(p?.bytes)&&p.bytes>0:
+           p?.bytes instanceof ArrayBuffer && p.bytes.byteLength>0))throw invalid();
     const ids=new Set(parts.map((p:any)=>p.id));
     if(!['core','countries','construction','cgetrade','people','finance','transport','statistics']
        .every(id=>ids.has(id)))throw invalid();
@@ -29,13 +32,14 @@ function sender(message:any,country:string,send:(data:any)=>void,expire:()=>void
     const {payload}=message,{artifact}=payload,{parts}=artifact;
     const bytes=parts.reduce((sum:number,p:any)=>sum+p.bytes.byteLength,0);
     if(bytes>maxBytes)throw Error('Личная копия занимает '+(bytes/1048576).toFixed(2)+' МиБ. Предел передачи 250 МиБ.');
-    // Keep the original framing for saves that fit. Beyond the old Base64
-    // ceiling send a small header followed by independently encoded slices.
+    // Encode large parts as their blocks enter the window. Keep small saves
+    // in one message, and retain support for unusually large metadata.
     const header=wire.pack({...message,payload:{...payload,artifact:{...artifact,
        parts:parts.map((p:any)=>({...p,bytes:p.bytes.byteLength}))}}});
     const encoded=parts.reduce((n:number,p:any)=>n+4*Math.ceil(p.bytes.byteLength/3),0);
-    const split=encoded+header.length+8*32>maximum;
-    if(split&&header.length>blockSize)throw Error('Слишком большое описание личной копии.');
+    const estimate=encoded+header.length+8*32;
+    if(estimate>maximum&&header.length>maxHeader)throw Error('Слишком большое описание личной копии.');
+    const split=estimate>blockSize&&header.length<=maxHeader;
     const text=split?header:wire.pack(message);
     const slices:Buffer[]=[];
     const checksum=createHash('sha256').update(text,'utf8');
@@ -57,11 +61,12 @@ function sender(message:any,country:string,send:(data:any)=>void,expire:()=>void
         while(next<count && next-confirmed<windowSize){
             if(rate&&Date.now()<due){pace=setTimeout(fill,due-Date.now());pace.unref();break}
             const index=next++;
-            const body=split&&index?slices[index-1].toString('base64'):text.slice(index*blockSize,(index+1)*blockSize);
+            const body=split?(index?slices[index-1].toString('base64'):text):text.slice(index*blockSize,(index+1)*blockSize);
             if(rate)due=Date.now()+Math.ceil(1000*Buffer.byteLength(body)/(rate*1024));
             send({kind:'save-block',requestId,index,
                 ...(index===0?{length,hash,...(split?{parts:true}:{})}:{}),
                 text:body});
+            if(body.length>blockSize)break; // Send a large metadata header alone.
         }
     }
     function ack(index:number){
@@ -90,21 +95,23 @@ function receiver(requestId:number,country:string,expire:()=>void){
     let index=0,part=0,offset=0,split:any,checksum:any;
     function stop(){clearTimeout(timer)}
     function push(packet:any){
-        if(packet.requestId!==requestId||packet.index!==index||typeof packet.text!=='string'||packet.text.length>blockSize)throw invalid();
+        const header=!index&&packet.parts===true;
+        if(packet.requestId!==requestId||packet.index!==index||typeof packet.text!=='string'||packet.text.length>(header?maxHeader:blockSize))throw invalid();
         if(!index){
             size=packet.length;
             hash=packet.hash;
             if(!Number.isSafeInteger(size)||size<=0||size>maximum||
                typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))throw invalid();
         }
-        if(!index&&packet.parts===true){
-            const info=wire.unpack(packet.text),parts=info?.payload?.artifact?.parts;
-            if(info?.requestId!==requestId||!Array.isArray(parts)||parts.length!==8||
-                !parts.every((p:any)=>Number.isSafeInteger(p?.bytes)&&p.bytes>0))throw invalid();
+        if(header){
+            let info;
+            try{info=wire.unpack(packet.text)}catch{throw invalid()}
+            if(info?.requestId!==requestId)throw invalid();
+            validate(info,country,true);
+            const parts=info.payload.artifact.parts;
             const bytes=parts.reduce((sum:number,p:any)=>sum+p.bytes,0);
             if(bytes>maxBytes||bytes+packet.text.length!==size)throw invalid();
             for(const p of parts)p.bytes=new ArrayBuffer(p.bytes);
-            validate(info,country);
             split=info;checksum=createHash('sha256').update(packet.text,'utf8');
             received=packet.text.length;
         }else if(split){

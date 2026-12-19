@@ -24,7 +24,7 @@ function department(id:string,args:any[]=[]){
 }
 function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
     const rules:any={description:'',text:'',closed:false,approval:false,country:8,viewers:7,delay:0,bandwidth:0,
-        protect:true,standby:'',period:30,slow:true,reservations:[]};
+        protect:true,standby:'',period:30,reservations:[]};
     const rooms:any[]=[],tasks:any[]=[],pacts:any[]=[],audit:any[]=[],journal:any[]=[],votes:any[]=[],pins:any[]=[],markers:any[]=[];
     const locks=new Map(),policy=new Map(),leaders=new Map(),audience=new Map();
     let live=false,round=0;
@@ -163,7 +163,7 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
             case 'rules':{
                 if(!host||!m.value||typeof m.value!=='object')return deny;
                 const r=m.value;
-                for(const k of ['closed','approval','protect','slow'])if(typeof r[k]==='boolean')rules[k]=r[k];
+                for(const k of ['closed','approval','protect'])if(typeof r[k]==='boolean')rules[k]=r[k];
                 for(const [k,min,max] of [['country',1,8],['viewers',0,7],['delay',0,300],['bandwidth',0,16384],['period',1,365]] as any){
                     if(Number.isInteger(r[k]))rules[k]=Math.max(min,Math.min(max,r[k]));
                 }

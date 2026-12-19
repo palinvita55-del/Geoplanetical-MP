@@ -469,22 +469,43 @@ async function coopRequest(h,request){
   }
   if(command==='clock.advanceDays'){
     if(id!=='0')throw Error('Игровым временем управляет ведущий.');
+    // The limit was captured before queuing this request. A previous job
+    // may already have completed a day, even while the next RPC was queued.
+    if(Number.isSafeInteger(p.coopThrough)){
+      const before=w.day;
+      if(w._dayJob)await h.settlePendingDay(w);
+      if(w.day!==before)room.version++;
+      if(w.day>=p.coopThrough||w.day!==before){
+        return coopAs(h,seat,()=>({advanced:w.day-before,status:coopStatus(h,seat,room,seat.seen!==room.version)}));
+      }
+    }
     const result=await h.advanceDays({days:1});
     room.version++;
     return coopAs(h,seat,()=>({...result,status:coopStatus(h,seat,room,true)}));
   }
   if(command==='clock.pulse'||command==='clock.setSpeed'){
-    if(id==='0'){
-      const last=w.day,rev=h.commitRevision;
-      if(command==='clock.pulse')await h.pulse({dtSeconds:Math.max(0,Math.min(.25,Number(p.dtSeconds)||0)),deadlineBrake:!!p.deadlineBrake});
-      else h.setSpeed(p);
-      if(last!==w.day||rev!==h.commitRevision||command==='clock.setSpeed')room.version++;
+    const last=w.day,rev=h.commitRevision,rate=w.speedIdx;
+    if(id==='0'&&command==='clock.pulse'){
+      // Do not feed even dt=0 into a blocked clock: the native accumulator
+      // can already contain enough time to start another day.
+      if(w._dayJob||!Number.isSafeInteger(p.coopThrough)||w.day<p.coopThrough){
+        const dt=w._dayJob?0:Math.max(0,Math.min(.25,Number(p.dtSeconds)||0));
+        await h.pulse({dtSeconds:dt,deadlineBrake:!!p.deadlineBrake});
+      }
+    }else if(command==='clock.setSpeed'){
+      const running=w.speedIdx>0;
+      if(running)room.runSpeed=w.speedIdx;
+      if(id==='0')h.setSpeed(p);
+      else if(p.sharedPause===true&&running!==(p.speedIdx>0)){
+        // A guest has only two actions. The selected rate belongs to the host.
+        h.setSpeed({speedIdx:running?0:room.runSpeed||1,manual:true});
+      }
+      if(w.speedIdx>0)room.runSpeed=w.speedIdx;
     }
     if(w._dayJob&&id!=='0'){
-      const day=w.day;
       await h.settlePendingDay(w);
-      if(day!==w.day)room.version++;
     }
+    if(last!==w.day||rev!==h.commitRevision||rate!==w.speedIdx)room.version++;
     return coopAs(h,seat,()=>coopStatus(h,seat,room,seat.seen!==room.version));
   }
   await h.settlePendingDay(w);

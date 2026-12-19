@@ -3,9 +3,11 @@ const {spawn}=require('node:child_process'),path=require('node:path'),readline=r
 const {createRoom}=require('../web/room.cts');
 const log=(...s:any[])=>console.error('TEST',...s);
 async function check(page:any,game:string){
+ let guestDay:number|undefined,syncQueued=false,syncing=false,syncError:unknown;
  const evalUi=async(s:string)=>(await page.evaluate('(()=>{const $=document.getElementById("geoplanetical-coop").shadowRoot;const btn=text=>[...$.querySelectorAll("button")].find(b=>b.textContent===text); const sim=window.__geo?.getSim(); '+s+'})()')).value;
  const until=async(s:string,label:string,limit=120)=>{
    for(let i=0;i<limit;i++){
+     if(syncError)throw syncError;
      const x=await evalUi('return '+s);if(x){log(label);return x}
      await wait(500);
    }
@@ -16,7 +18,6 @@ async function check(page:any,game:string){
    throw Error('timeout '+label+' '+JSON.stringify(report));
  };
  const child=spawn(path.join(__dirname,'..','Geoplanetical-Coop.exe'),['--transport'],{stdio:['pipe','pipe','inherit'],windowsHide:true});
- let heartbeat:ReturnType<typeof setInterval>|undefined,guestDay:number|undefined;
  let latest:any, seq=0, pending=new Map<number,any>(),chat:any[]=[];
  const capture=async (name:string)=>{
    if(!process.argv.includes('--capture'))return;
@@ -46,20 +47,42 @@ async function check(page:any,game:string){
  const peer=createRoom(game,(msg:any)=>child.stdin.write(JSON.stringify(msg)+'\n'),(packet:any)=>{
    if(packet.kind==='room')latest=packet;
    if(packet.kind==='chat')chat.push(packet.row);
+   if(packet.kind==='clock-sync'&&guestDay!==undefined)void syncClock();
    if(packet.kind==='game'&&packet.msg.type==='response'){
      const m=packet.msg,fn=pending.get(m.requestId);
-     const receivedDay=m.payload?.status?.day??m.payload?.day;
-     if(m.ok&&Number.isInteger(receivedDay))guestDay=receivedDay;
      if(fn){pending.delete(m.requestId);fn(m)}
    }
    if(packet.kind==='note')log('remote note',packet.text);
  });
  readline.createInterface({input:child.stdout}).on('line',(s:string)=>peer.network(JSON.parse(s)));
- const request=(command:string,payload:any={}):Promise<any>=>new Promise((yes,no)=>{
+ const request=(command:string,payload:any={}):Promise<any>=>new Promise<any>((yes,no)=>{
    const requestId=++seq,timer=setTimeout(()=>no(Error('No remote answer '+command)),45000);
    pending.set(requestId,(m:any)=>{clearTimeout(timer);m.ok?yes(m.payload):no(Error(m.error?.message))});
    peer.input({kind:'game',msg:{command,payload,requestId}});
+ }).then(body=>{
+   const status=body?.status??body;
+   if(status?.coop){
+     assert.ok(Number.isSafeInteger(status.day));
+     assert.ok(typeof status.coop.syncTick==='string'&&status.coop.syncTick.length>0,command+' missing syncTick');
+     if(guestDay===undefined||status.day>=guestDay){
+       guestDay=status.day;
+       peer.input({kind:'day-ready',day:status.day,tick:status.coop.syncTick});
+     }
+   }
+   return body;
  });
+ async function syncClock(){
+   syncQueued=true;
+   if(syncing)return;
+   syncing=true;
+   try{
+     do{
+       syncQueued=false;
+       await request('clock.pulse',{dtSeconds:0});
+     }while(syncQueued);
+   }catch(error){syncError=error}
+   finally{syncing=false}
+ }
  try{
    await until('document.querySelector("#screen-menu")?.classList.contains("revealed")','menu',80);
    const position=()=>evalUi('const b=$.querySelector("#tab"),r=b.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,r.width,r.height,b.textContent,document.documentElement.clientWidth,document.documentElement.clientHeight]');
@@ -143,11 +166,7 @@ async function check(page:any,game:string){
    assert.ok(latest?.live);
    const guest=await request('session.boot',{playerKey:'804',playerControl:{partyId:'SN'},viewSubscriptions:[{viewId:'shell'},{viewId:'player.control'}]});
    assert.equal(guest.status.views['player.control'].countryKey,'804');
-   // Mirror the real guest's acknowledgements during long UI and screenshot checks.
-   const reportDay=()=>{if(guestDay!==undefined)peer.input({kind:'telemetry',value:{day:guestDay}})};
    assert.equal(guestDay,guest.status.day);
-   reportDay();
-   heartbeat=setInterval(reportDay,1000);
    log('guest online');
    peer.input({kind:'lobby',action:'chat',text:'Мы на карте.'});
    await until('$.querySelector("#tab").dataset.unread==="1"','unread badge',30);
@@ -215,17 +234,19 @@ async function check(page:any,game:string){
    assert.equal(r.partyId,'ER');
    const before=await request('clock.pulse',{dtSeconds:0});
    assert.ok(Number.isInteger(before.day));
-   reportDay();
    await evalUi('return sim.setSpeed(2,{manual:true}).then(()=>true)');
-   await until('sim?.day>=2','host clock running',70);
+   await until('sim?.day>='+(before.day+2),'host clock running',70);
    await evalUi('return sim.setSpeed(0,{manual:true}).then(()=>true)');
    await wait(1000);
    const day=await evalUi('return sim.day');
+   for(let i=0;i<100&&guestDay!==day&&!syncError;i++)await wait(100);
+   if(syncError)throw syncError;
+   assert.equal(guestDay,day,'guest followed host clock-sync without a manual refresh');
    const status=await request('clock.pulse',{dtSeconds:0});
    assert.equal(day,status.day);log('same calendar',day);
    const snapshot=await evalUi('return sim.saveSnapshot().then(s=>s.artifact.parts.map(p=>[p.id,p.bytes instanceof ArrayBuffer,p.bytes.byteLength]))');
    assert.ok(snapshot.length===8&&snapshot.every((p:any)=>p[1]&&p[2]>0));
    log('PASS renderer, LAN, command, peace, time, save');
- }finally{clearInterval(heartbeat);peer.close();child.stdin.end()}
+ }finally{peer.close();child.stdin.end()}
 }
 module.exports={check};

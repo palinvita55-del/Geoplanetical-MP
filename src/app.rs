@@ -76,16 +76,19 @@ fn batch(items: &mut Vec<Vec<u8>>) -> Vec<u8> {
     }
     out
 }
-// A wakeup is a hint, not a packet. Keep the bounded FIFO separate so a
+// A wakeup is a hint, not a packet. Keep the bounded queue separate so a
 // slow socket never blocks the launcher or any other connection.
 #[derive(Default)]
 struct Outbox {
     items: VecDeque<Vec<u8>>,
     bytes: usize,
+    probe_passed: bool,
 }
 impl Outbox {
     const LIMIT: usize = 256;
     const BYTE_LIMIT: usize = 2 * transport::MAX;
+    const BULK: usize = 8192;
+    const SMALL_PROBE: usize = 4096;
 
     fn push(&mut self, data: Vec<u8>) -> bool {
         // Metrics use header tag 5. Only the newest unsent sample is useful.
@@ -107,12 +110,41 @@ impl Outbox {
         true
     }
 
+    // Tags 3 and 4 carry telemetry, never game commands or day receipts.
+    // Only skip a contiguous run of known bulk payloads. Control messages
+    // and unknown kinds are barriers. One bypass always costs one FIFO turn.
+    fn next_index(&self) -> usize {
+        if self.probe_passed {
+            return 0;
+        }
+        for (i, packet) in self.items.iter().enumerate() {
+            if packet.len() <= Self::SMALL_PROBE
+                && matches!(packet.first(), Some(3 | 4))
+                && packet.get(1).is_some_and(u8::is_ascii_digit)
+            {
+                return i;
+            }
+            if packet.len() < Self::BULK
+                || !(matches!(packet.first(), Some(1 | 2))
+                    || packet.starts_with(br#"{"kind":"request","req":{"#)
+                    || packet.starts_with(br#"{"kind":"world","#)
+                    || packet.starts_with(br#"{"kind":"save-block","#)
+                    || packet.starts_with(br#"{"kind":"replica","#))
+            {
+                break;
+            }
+        }
+        0
+    }
+
     fn take(&mut self) -> Option<Vec<Vec<u8>>> {
-        let first = self.items.pop_front()?;
+        let index = self.next_index();
+        let first = self.items.remove(index)?;
+        self.probe_passed = index != 0;
         self.bytes -= first.len();
         let mut items = vec![first];
-        if items[0].len() < 8192 {
-            while items.len() < 16 && self.items.front().is_some_and(|v| v.len() < 8192) {
+        if items[0].len() < Self::BULK {
+            while items.len() < 16 && self.items.front().is_some_and(|v| v.len() < Self::BULK) {
                 let next = self.items.pop_front().unwrap();
                 self.bytes -= next.len();
                 items.push(next);
@@ -360,6 +392,68 @@ pub fn serve(input: impl std::io::Read, output: impl Write + Send + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn bulk_packet(kind: &str) -> Vec<u8> {
+        let body = "x".repeat(Outbox::BULK);
+        compact(format!(r#"{{"kind":"{kind}","msg":{{"data":"{body}"}}}}"#).as_bytes())
+    }
+    #[test]
+    fn outbox_prioritizes_probes_without_reordering_bulk_or_starving_commands() {
+        let mut queue = Outbox::default();
+        let game = bulk_packet("game");
+        let save = bulk_packet("save-block");
+        let backup = bulk_packet("replica");
+        let probe = compact(br#"{"kind":"probe","at":1,"day":3}"#);
+        let ack = compact(br#"{"kind":"probe-ack","at":2,"report":null}"#);
+        for packet in [&game, &save, &backup, &probe, &ack] {
+            assert!(queue.push(packet.clone()));
+        }
+        for packet in [probe, game, ack, save, backup] {
+            let remaining = queue.bytes - packet.len();
+            assert_eq!(queue.take().unwrap(), [packet]);
+            assert_eq!(queue.bytes, remaining);
+        }
+        assert_eq!(queue.bytes, 0);
+        assert!(queue.take().is_none());
+    }
+    #[test]
+    fn outbox_control_messages_and_unknown_kinds_block_priority() {
+        for kind in ["hello", "welcome", "denied", "leave", "day-ready", "other"] {
+            let mut queue = Outbox::default();
+            let game = bulk_packet("game");
+            let barrier = bulk_packet(kind);
+            let probe = compact(br#"{"kind":"probe","at":5}"#);
+            for packet in [&game, &barrier, &probe] {
+                assert!(queue.push(packet.clone()));
+            }
+            assert_eq!(queue.take().unwrap(), [game]);
+            assert_eq!(queue.take().unwrap(), [barrier]);
+            assert_eq!(queue.take().unwrap(), [probe]);
+        }
+    }
+    #[test]
+    fn outbox_probe_spam_respects_size_and_queue_limits() {
+        let mut queue = Outbox::default();
+        let game = bulk_packet("game");
+        let probe = compact(br#"{"kind":"probe","at":7}"#);
+        let mut oversized = probe.clone();
+        oversized.resize(Outbox::SMALL_PROBE + 1, b' ');
+        assert!(queue.push(game.clone()));
+        assert!(queue.push(oversized.clone()));
+        assert_eq!(queue.take().unwrap(), std::slice::from_ref(&game));
+        assert_eq!(queue.take().unwrap(), [oversized]);
+        assert!(queue.push(game.clone()));
+        for _ in 1..Outbox::LIMIT {
+            assert!(queue.push(probe.clone()));
+        }
+        assert!(!queue.push(probe.clone()));
+        assert_eq!(queue.take().unwrap(), std::slice::from_ref(&probe));
+        assert!(queue.push(probe.clone()));
+        assert_eq!(queue.take().unwrap(), [game]);
+        while queue.take().is_some() {}
+        assert_eq!(queue.bytes, 0);
+        queue.bytes = Outbox::BYTE_LIMIT;
+        assert!(!queue.push(probe));
+    }
     #[test]
     fn outbox_replaces_only_metrics_and_keeps_command_order() {
         let mut queue = Outbox::default();

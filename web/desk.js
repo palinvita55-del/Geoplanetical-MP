@@ -52,7 +52,7 @@ function commandDesk({el,node,btn,line,send,announce,room,content,pane,layout,ch
             line(field('Мест за страну',r.country,v=>r.country=+v,'number'),field('Зрителей',r.viewers,v=>r.viewers=+v,'number'),
                 field('Задержка карты, с',r.delay,v=>r.delay=+v,'number')),
             line(field('Копии, КиБ/с · 0 без лимита',r.bandwidth,v=>r.bandwidth=+v,'number'),field('Интервал резерва, дней',r.period,v=>r.period=+v,'number')),
-            line(toggle('Замедлять при отставании',r.slow,v=>r.slow=v),toggle('Копии перед миром и входом',r.protect,v=>r.protect=v)),
+            line(toggle('Копии перед миром и входом',r.protect,v=>r.protect=v)),
             line(btn('Применить',()=>say('rules',{value:r}),'main'),templates,field('Имя шаблона','',v=>title=v),
             btn('Сохранить',()=>{if(!title.trim())return;local('presets',JSON.stringify({...presets,[title.trim().slice(0,40)]:r}));render()})));
         for(const p of people().filter(p=>p.waiting))body.prepend(line(node('strong',p.name),btn('Допустить',()=>say('admit',{id:p.id})),btn('Отказать',()=>send({kind:'kick',id:p.id}))));
@@ -161,10 +161,10 @@ function commandDesk({el,node,btn,line,send,announce,room,content,pane,layout,ch
             node('small','Интерфейс сервера · '+mb(metrics.heap)+' МБ   |   Буферы · '+mb(metrics.buffers)+' МБ   |   Симуляция · '+mb(metrics.simulation)+' МБ'),
             node('small','До сжатия · ↑ '+Math.round((metrics.tx||0)/1024)+' КиБ/с   ↓ '+Math.round((metrics.rx||0)/1024)+' КиБ/с')];
         for(const p of people().filter(p=>p.id!=='0')){
-            const lag=!p.inGame?'':p.observer?' · задержка карты '+(deputy().rules?.delay||0)+' с':' · отстаёт на '+(p.lag||0)+' дн.';
+            const lag=p.inGame&&p.observer?' · задержка карты '+(deputy().rules?.delay||0)+' с':'';
             rows.push(node('p',p.name+' · '+(p.ping||'—')+' мс · разброс '+(p.jitter||0)+' мс · разрывов '+(p.lost||0)+lag+(p.errors?.length?' · Проверяем '+p.errors.join(', '):'')));
         }
-        if(metrics.restoreSpeed&&host())rows.push(btn('Вернуть скорость '+metrics.restoreSpeed,()=>say('speed')));
+        if(metrics.waitingFor&&host())rows.push(node('p','Ждём синхронизации с игроком '+metrics.waitingFor));
         liveData?.replaceChildren(...rows);
     }
     function network(){

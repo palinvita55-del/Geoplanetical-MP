@@ -14,6 +14,11 @@ test('only an occupied seat may issue gameplay commands', () => {
     const guest = {host:false,seated:true,active:true};
     const route = (command:string, payload:any={}) => policy.route(guest,command,payload);
     check.equal(route('clock.setSpeed'), 'read-clock');
+    check.equal(route('clock.setSpeed',{speedIdx:0,manual:false}), 'read-clock');
+    check.equal(route('clock.setSpeed',{speedIdx:0,manual:true}), 'pause');
+    check.equal(route('clock.setSpeed',{speedIdx:3,manual:true}), 'pause');
+    check.equal(route('clock.setSpeed',{speedIdx:99,manual:true}), 'unknown');
+    check.equal(policy.route({...guest,observer:true},'clock.setSpeed',{speedIdx:0,manual:true}), 'observer');
     check.equal(route('clock.advanceDays',{host:true}), 'owner');
     check.equal(route('save.snapshot'), 'allow');
     check.equal(route('session.boot',{playerKey:'643',savePayload:{}}),'owner');

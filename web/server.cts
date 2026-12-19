@@ -142,8 +142,8 @@ async function dedicated(game:string){
             }
             // Room pauses and throttles are applied outside this request loop.
             // Compare against the actual speed reported by the last pulse.
-            const target=cfg.stop||retryAt?0:Math.max(0,Math.min(4,Math.trunc(+cfg.speed||0)));
-            await setSpeed(Math.min(target,session.dedicatedClock()));
+            const target=cfg.stop||retryAt?0:Math.max(0,Math.min(3,Math.trunc(+cfg.speed||0)));
+            await setSpeed(session.dedicatedClock(target));
             clock(await request('clock.pulse',{dtSeconds:speed>0 ? .125 : 0}));
         }
     }finally{session.close();input.close()}

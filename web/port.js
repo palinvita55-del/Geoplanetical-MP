@@ -25,7 +25,69 @@ function connectGamePort({room, output, display, notice, onResult}) {
         output({kind: 'game', msg: {command, requestId, payload}});
     }
 
+    function older(status, previous) {
+        if (!status || !previous) return false;
+        for (const [a,b] of [[status.sessionEpoch, previous.sessionEpoch], [status.day, previous.day],
+            [status.coop?.version, previous.coop?.version], [status.commitRevision, previous.commitRevision]]) {
+            if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return a < b;
+        }
+        return false;
+    }
+
+    // The port receives a packet before the game's client processes it. Only
+    // acknowledge the day once applyStatus has installed the views and clock.
+    function syncClock(link) {
+        if (link !== current || !link.last) return;
+        const state = room();
+        if (!state.link || !state.live) return;
+        const tick = link.last.coop?.syncTick;
+        const waiting = state.mode === 'join' && typeof tick === 'string' && tick && link.ack !== tick;
+        if (!waiting && !link.pull) return;
+        const sim = window.__geo?.getSim?.();
+        const client = sim?.client;
+        if (client?.closed || client?.failure || sim?.failure || sim?.status?.fault) return;
+        if (!client || !sim.status?.coop) {
+            // During boot the first status can arrive before getSim is exposed.
+            if (!link.timer) link.timer = setTimeout(() => {
+                link.timer = null;
+                syncClock(link);
+            }, 100);
+            return;
+        }
+        if (waiting) {
+            if (link.client !== client) {
+                link.offStatus?.();
+                link.client = client;
+                // The native status event also fires while the window is hidden.
+                link.offStatus = client.on('status', () => syncClock(link));
+            }
+            if (sim.status.coop.syncTick === tick && sim.day === link.last.day && Number.isInteger(sim.day)) {
+                link.ack = tick;
+                output({kind:'day-ready', day:sim.day, tick});
+            }
+        }
+        if (!link.pull || link.pulling) return;
+        for (const call of link.calls.values()) {
+            if (call.command === 'clock.pulse' || call.command === 'clock.setSpeed') return;
+        }
+        // Use the native request queue so refreshes are ordered with in-flight
+        // port replies. A burst of notifications needs at most one follow-up.
+        link.pull = false;
+        link.pulling = true;
+        client.request('clock.pulse', {dtSeconds:0, syncPull:true}).then(status => {
+            if (current === link && !client.closed && window.__geo?.getSim?.() === sim &&
+                status?.coop && !older(status, sim.status)) client.applyStatus(status);
+        }).catch(() => {
+            if (current === link) link.nextSync = 0;
+        }).finally(() => {
+            link.pulling = false;
+            syncClock(link);
+        });
+    }
+
     function release(link) {
+        if (link.timer) clearTimeout(link.timer);
+        link.offStatus?.();
         link.calls.clear();
         link.port.onmessage = null;
         link.port.close();
@@ -49,15 +111,27 @@ function connectGamePort({room, output, display, notice, onResult}) {
             return;
         }
 
-        if (command === 'clock.pulse' && link.last) {
-            const now = performance.now();
-            if (!guest && state.link) link.elapsed += Math.max(0, Number(args.dtSeconds) || 0);
-            if (!state.link || now < link.nextSync) {
+        if (guest && command === 'clock.setSpeed' && link.last) {
+            // Space, the pause button and speed keys are manual. Opening a
+            // dialog or loading the map must never stop the shared campaign.
+            if (args.manual !== true || !state.link) {
                 deliver(link, requestId, link.last);
                 return;
             }
-            args = {...args, dtSeconds: guest ? 0 : Math.min(link.elapsed, 0.25)};
-            link.elapsed = 0;
+            if (args.speedIdx > 0 && link.last.speedIdx > 0 && args.speedIdx !== link.last.speedIdx) {
+                notice('Скорость выбирает ведущий. Пробел ставит игру на паузу и снимает её.');
+            }
+        }
+        if (command === 'clock.pulse' && link.last) {
+            const now = performance.now();
+            const forced = args.syncPull === true && link.pulling;
+            if (!guest && state.link && !forced) link.elapsed += Math.max(0, Number(args.dtSeconds) || 0);
+            if (!state.link || (!forced && (link.pulling || now < link.nextSync))) {
+                deliver(link, requestId, link.last);
+                return;
+            }
+            args = forced ? {dtSeconds:0} : {...args, dtSeconds: guest ? 0 : Math.min(link.elapsed, 0.25)};
+            if (!forced) link.elapsed = 0;
             link.nextSync = now + (guest ? (document.hidden||state.economy ? 1050 : link.last.speedIdx===0 ? 520 : 280) : 85);
         }
 
@@ -105,7 +179,8 @@ function connectGamePort({room, output, display, notice, onResult}) {
         if (current) release(current);
         const link = {
             port: channel.port1, calls: new Map(), nextSync: 0, elapsed: 0,
-            last: null, epoch: 0, revision: null, deciding: false
+            last: null, epoch: 0, revision: null, deciding: false,
+            pull: false, pulling: false, ack: null
         };
         current = link;
         link.port.onmessage = ({data}) => {
@@ -128,10 +203,17 @@ function connectGamePort({room, output, display, notice, onResult}) {
         const heartbeat = ticket.command === 'clock.pulse';
         if (!message.ok && heartbeat && link.last && message.error?.interrupted) {
             deliver(link, ticket.original, link.last);
+            syncClock(link);
             return;
         }
         const body = message.payload;
-        const status = (heartbeat || ticket.command === 'clock.setSpeed') ? body : body?.status;
+        const direct = heartbeat || ticket.command === 'clock.setSpeed';
+        let status = direct ? body : body?.status;
+        if (status?.coop && older(status, link.last)) {
+            status = link.last;
+            message = {...message, sessionEpoch:status.sessionEpoch, commitRevision:status.commitRevision,
+                payload:direct ? status : {...body,status}};
+        }
         if (message.ok && ticket.method === 'proposePeace' && body?.result?.pending) {
             if (ticket.replyTo && ticket.replyTo === link.revision?.id) link.revision = null;
             if (ticket.note === room().peaceNote) room().peaceNote = '';
@@ -153,10 +235,17 @@ function connectGamePort({room, output, display, notice, onResult}) {
         }
         if (ticket.method === 'declareWarPlan' && body?.coopWarNotice) notice(body.coopWarNotice);
         if (body?.result) onResult(ticket.command, body.result);
+        syncClock(link);
     }
 
     return {
         receive,
+        pullClock(retry = false) {
+            if (!current) return;
+            if (retry) current.ack = null;
+            current.pull = true;
+            syncClock(current);
+        },
         repair(){
             if(!current)return;
             // Do not resend writes. Unblock native promises that lost a reply.
@@ -170,6 +259,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
             }
             current.deciding=[...current.calls.values()].some(ticket=>ticket.command==='coop.answer');
             current.nextSync=0;
+            syncClock(current);
         },
         listen(enable) {
             if (listening === enable) return;
@@ -178,7 +268,10 @@ function connectGamePort({room, output, display, notice, onResult}) {
             else window.removeEventListener('message', attach, true);
         },
         resume() {
-            if (current) current.nextSync = 0;
+            if (!current) return;
+            current.nextSync = 0;
+            current.pull = true;
+            syncClock(current);
         },
         answer(id, decision) {
             if (!current || current.deciding || !room().link) return;

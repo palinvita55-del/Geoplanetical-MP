@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {council}=require('../web/council.cts'),{createLobby}=require('../web/lobby.cts');
 const {vault}=require('../web/vault.cts');
 const sync=require('../web/sync.cts');
+const signature=require('../web/state.js');
 function setup(){
     let now=100000;
     const people:any[]=[['0','643','ER'],['1','643','ER'],['2','643','KPRF'],['3','804','SN'],['4','','']].map(([id,key,party])=>({
@@ -88,6 +89,61 @@ test('selective divergence detection ignores unrelated subscriptions',()=>{
     sync.check(s,report,3);const check=sync.check(s,report,3);
     assert.equal(check.repair,true);assert.deepEqual(check.views,['globe.structure']);
     assert.equal(sync.check(s,{...report,parts:s.parts},3).repair,false);
+});
+test('incremental host signatures match a full client calculation across mixed view updates',()=>{
+    const seat:any={online:true,key:'643'},current:any={};
+    const apply=(views:any,full=false)=>{
+        Object.assign(current,views);
+        sync.filterViews(seat,{views,coop:{}},full);
+        const expected=signature.parts((id:string)=>current[id]);
+        assert.deepEqual(seat.parts,expected);
+        assert.equal(seat.fingerprint,JSON.stringify(expected));
+        return Object.keys(views);
+    };
+    const shell={day:1,playerKey:seat.key,countries:[{key:seat.key,pop:11,gdp:100}],wars:[]};
+    // Both deliveries cross the worker's structured clone boundary.
+    const structure=structuredClone({provinces:[{id:3,countryKey:seat.key,polityKey:'A'}]});
+    const visual=structuredClone({provincePopulationM:new Float32Array([1.25,NaN]),bases:[{id:1}]});
+    const controls={countryKey:seat.key,partyId:'ER'};
+    apply({shell,'player.control':controls,'globe.structure':structure,'globe.visual':visual,
+        'military.country':{units:new Uint16Array([2,4])},'diplomacy.country':{id:5n}},true);
+    const before=seat.parts,stamp=seat.stamp;
+    assert.deepEqual(apply({'globe.structure':structuredClone(structure),'globe.visual':structuredClone(visual)}),[]);
+    assert.equal(seat.stamp,stamp);
+    apply({hud:{treasuryCashBn:11}});
+    assert.notEqual(seat.parts['экономика'].hash,before['экономика'].hash);
+    for(const group of ['территории','базы','население','military.country','diplomacy.country']){
+        assert.equal(seat.parts[group],before[group]);
+    }
+    apply({shell:{...shell,day:2,countries:[{key:seat.key,pop:12,gdp:100}]}});
+    const population=seat.parts['население'].hash;
+    assert.notEqual(population,before['население'].hash);
+    visual.provincePopulationM[0]=1.5;
+    apply({'globe.visual':visual});
+    assert.notEqual(seat.parts['население'].hash,population);
+    structure.provinces[0].countryKey='804';
+    apply({'globe.structure':structure});
+    assert.notEqual(seat.parts['территории'].hash,before['территории'].hash);
+    apply({'globe.structure':null,'globe.visual':null,'military.country':null});
+    apply({'military.orders':[{order:1}]});
+    apply({'globe.visual':visual,'globe.structure':structure});
+    const refreshed=seat.stamp;
+    assert.deepEqual(apply({'globe.structure':structure},true),['globe.structure']);
+    assert.notEqual(seat.stamp,refreshed);
+});
+test('unhashable snapshots bypass reuse and resetting a seat discards all old groups',()=>{
+    const seat:any={online:true,key:'643'};
+    const layer={provinces:[{id:1,countryKey:'643'}],unserializable:()=>{}};
+    sync.filterViews(seat,{views:{'globe.structure':layer},coop:{}});
+    const before=seat.parts['территории'].hash;
+    layer.provinces[0].countryKey='804';
+    const views={'globe.structure':layer};
+    sync.filterViews(seat,{views,coop:{}});
+    assert.equal(views['globe.structure'],layer);
+    assert.notEqual(seat.parts['территории'].hash,before);
+    sync.resetView(seat);
+    sync.filterViews(seat,{views:{hud:{treasuryCashBn:42}},coop:{}});
+    assert.deepEqual(seat.parts,{});
 });
 test('checkpoint reassembly, missing chunk, incremental reuse, pin, export, corruption',t=>{
     const temp=fs.mkdtempSync(path.join(os.tmpdir(),'coop-unit-'));

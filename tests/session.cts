@@ -74,6 +74,7 @@ async function check({client,until,subs,log,wait}:any){
     await assert.rejects(c.call('setPartyAutoFundraise',[false]),/Наблюдатель/);
     await assert.rejects(c.request('save.snapshot'),/Наблюдатель/);
     await assert.rejects(c.request('coop.answer',{}),/Наблюдатель/);
+    await assert.rejects(c.request('clock.setSpeed',{speedIdx:0,manual:true}),/Наблюдатель/);
     c.lobby('chat',{text:'Смотрю'});
     await until(()=>host.state.chat[0]?.text==='Смотрю','observer chat');
     await until(()=>host.state.metrics?.length===2 && host.state.metrics.every((p:any)=>p.ms>0),'ping');
@@ -88,7 +89,7 @@ async function check({client,until,subs,log,wait}:any){
     log('PASS independent spectator, ping and reconnect');
     const bad={kind:'telemetry',value:{day:0,stamp:first.status.coop.stamp,proof:'deliberate mismatch'}};
     b.room.input(bad);
-    let beat=setInterval(()=>b.room.input(bad),650);
+    const beat=setInterval(()=>b.room.input(bad),650);
     try{await until(()=>b.state.refreshes>=1,'detect divergence')}finally{clearInterval(beat)}
     const fresh=await b.request('clock.pulse',{dtSeconds:0});
     assert.ok(fresh.views.shell && fresh.views['globe.structure']);
@@ -132,34 +133,88 @@ async function check({client,until,subs,log,wait}:any){
     assert.deepEqual(me(c).choice,{observer:true});
     const oldFrames=c.state.frames;
     mark(b,'643','KPRF');watch();
-    await b.boot('643','KPRF');
+    b.state.holdDay=true;
+    const restored=(await b.boot('643','KPRF')).status;
     await until(()=>c.state.frames>oldFrames && me(c).inGame,'return to public world');
     log('PASS roster and roles after loading campaign');
-    let activeDay=0;
-    beat=setInterval(()=>b.room.input({kind:'telemetry',value:{day:activeDay}}),500);
-    try{
-       for(let i=0;i<7;i++){
-          const advanced=await host.request('clock.advanceDays',{days:1});
-          activeDay=advanced.status.day;
-       }
-    }finally{clearInterval(beat)}
-    assert.ok(activeDay>=7);
-    assert.ok(!host.state.note?.includes('отстаёт'));
-    assert.equal((await host.request('clock.setSpeed',{speedIdx:2,manual:true})).speedIdx,2);
-    b.room.input({kind:'telemetry',value:{day:0}});
-    await until(()=>host.state.note?.includes('отстаёт'),'lag autopause');
-    const clock=await host.request('clock.pulse',{dtSeconds:0});
-    assert.equal(clock.speedIdx,0);
+    const step=async(day:number,advanced:number)=>{
+       const result=await host.request('clock.advanceDays',{days:1});
+       assert.equal(result.advanced,advanced);
+       assert.equal(result.status.day,day+advanced);
+    };
+    const acknowledge=async(guest:any,day:number,tick:string)=>{
+       guest.room.input({kind:'day-ready',day,tick});
+       await guest.request('coop.info');
+    };
+    const initial=restored.day;
+    assert.equal(initial,first.status.day);
+    assert.notEqual(restored.coop.syncTick,first.status.coop.syncTick);
+    await step(initial,0);
+    await acknowledge(b,initial,first.status.coop.syncTick);
+    await step(initial,0);
+    await acknowledge(b,initial,restored.coop.syncTick);
+    // Both requests enter the worker queue before the first day is published.
+    await Promise.all([step(initial,1),step(initial+1,0)]);
+    const day=initial+1;
+    const slow=await b.readDay(day);
+    assert.notEqual(slow.coop.syncTick,restored.coop.syncTick);
+    b.room.input({kind:'telemetry',value:{day}});
+    await acknowledge(b,day+1,slow.coop.syncTick);
+    await acknowledge(b,initial,restored.coop.syncTick);
+    await acknowledge(b,day,restored.coop.syncTick);
+    await step(day,0);
+    await step(day,0);
+    const speed=async(player:any,speedIdx:number,manual:boolean,expected:number)=>{
+       const status=await player.request('clock.setSpeed',{speedIdx,manual});
+       assert.equal(status.speedIdx,expected);
+       const actual=await host.request('clock.pulse',{dtSeconds:0});
+       assert.equal(actual.speedIdx,expected);assert.equal(actual.day,day);
+    };
+    await speed(host,2,true,2);
+    await speed(b,0,false,2);
+    await speed(b,3,true,2);
+    await speed(b,0,true,0);
+    await speed(b,1,false,0);
+    await speed(b,1,true,2);
+    // Withhold the actual application receipt for three seconds while the
+    // host keeps supplying elapsed time and the guest still answers probes.
+    for(let i=0;i<12;i++){
+       await wait(250);
+       const status=await host.request('clock.pulse',{dtSeconds:.25});
+       assert.equal(status.day,day);
+       if(i>=6)assert.equal(status.coop.waitingFor,me(b).name);
+    }
+    log('PASS 3 s late receipt, no drift and queued steps cannot skip days');
+    await speed(host,0,true,0);
+    await step(day,0);
+    log('PASS shared manual pause and resume, host speed, stale ACKs and blocked pulses');
+    await acknowledge(b,day,slow.coop.syncTick);
+    assert.equal((await host.request('clock.pulse',{dtSeconds:0})).coop.waitingFor,undefined);
+    b.state.holdDay=false;
+    const activeDay=initial+7;
+    let latest=slow;
+    for(let next=day+1;next<=activeDay;next++){
+       await step(next-1,1);
+       latest=await b.readDay(next);
+    }
     await until(()=>c.state.world?.day===activeDay,'public timeline');
     assert.equal((await host.request('coop.info')).players.length,2);
     c.lobby('unwatch');
     await until(()=>!me(c).inGame&&!me(c).ready,'return to lobby');
     mark(c,'804','SN');
-    await c.boot('804','SN');
+    c.state.holdDay=true;
+    const promoted=(await c.boot('804','SN')).status;
     assert.equal((await host.request('coop.info')).players.length,3);
-    log('PASS critical lag pause, timeline, spectator switched to player');
+    assert.equal(promoted.day,activeDay);
+    await acknowledge(c,activeDay,latest.coop.syncTick);
+    await step(activeDay,0);
+    await acknowledge(c,activeDay,promoted.coop.syncTick);
+    c.state.holdDay=false;
+    await step(activeDay,1);
+    await Promise.all([b.readDay(activeDay+1),c.readDay(activeDay+1)]);
+    log('PASS all players share each day, spectators count only after taking a seat');
     await host.request('session.shutdown');
-    log('PASS v5');
+    log('PASS v6');
   }finally{
      // The isolated profile now contains checkpoints as well.
      fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});
