@@ -17,7 +17,7 @@ fn run() -> io::Result<i32> {
         return Err(io::Error::other("Распакуйте папку мода целиком."));
     }
     eprintln!(
-        "Geoplanetical Coop {} • 1.2.8\nОставьте это окно открытым до выхода из игры.",
+        "Geoplanetical MULTIPLAYER {} • 1.2.8\nОставьте это окно открытым до выхода из игры.",
         env!("CARGO_PKG_VERSION")
     );
     let mut child = Command::new(runtime)

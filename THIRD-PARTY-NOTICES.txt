@@ -1,4 +1,4 @@
-Geoplanetical Coop 0.1.0 | Third-party software notices
+Geoplanetical MULTIPLAYER | Third-party software notices
 The Node.js runtime and its dependencies are covered by runtime/LICENSE.
 Rust crates for Windows x86_64, including build tools used for this release
 

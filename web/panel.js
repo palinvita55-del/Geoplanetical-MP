@@ -1,4 +1,4 @@
-// Geoplanetical Coop • the window exists only in the launched game process.
+// Geoplanetical MULTIPLAYER • the window exists only in the launched game process.
 function mountCoop(adapters,version,styles){
   const {lang,translate}=coopLabels();
   const wire=coopWire(),emit=globalThis.__gcSend;
@@ -25,6 +25,8 @@ function mountCoop(adapters,version,styles){
   progress.id='gc-progress';progress.hidden=true;progress.setAttribute('role','status');
   bar.max=100;progress.append(caption,bar);let progressTimer;
   const content=node('div'),heading=node('h2'),kicker=node('div','','eyebrow');
+  const context=node('span');
+  kicker.append(node('span','Geoplanetical MULTIPLAYER','gc-brand'),context);
   pane.id='room-window';pane.hidden=true;pane.setAttribute('role','dialog');
   heading.id='coop-heading';pane.setAttribute('aria-labelledby',heading.id);
   toast.id='toast';toast.hidden=true;toast.setAttribute('role','status');
@@ -74,8 +76,8 @@ function mountCoop(adapters,version,styles){
     const active=state.mode!=='off';
     windows.updates.refresh();
     pane.classList.toggle('wide',active);
-    kicker.textContent=active?(state.mode==='host'?'Ведущий':'Гость')+'   /   '+(state.server?.title||'Подключение'):'Geoplanetical  /  '+version;
-    heading.textContent=translate(active?((info||viewer.active())?'Участники и чат':'Лобби'):'Мультиплеер');
+    context.textContent=active?translate(state.mode==='host'?'Ведущий':'Гость')+' / '+(state.server?.title||translate('Подключение')):version;
+    heading.textContent=translate(active?((info||viewer.active())?'Участники и чат':'Лобби'):'Сетевая игра');
     if(!active) {
       lobby=null;
       if(shown)content.replaceChildren(window.__geo?.getSim?.()

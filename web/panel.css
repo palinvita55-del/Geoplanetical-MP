@@ -55,7 +55,11 @@ h3,.eyebrow {color:var(--brass-2);text-transform:uppercase;letter-spacing:.13em;
 #offers:has(button:focus) {z-index:4}
 #room-window {z-index:3}
 #room-window header {display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--hairline);margin-bottom:13px}
-#room-window header>div {flex:1}
+#room-window header>div {flex:1;min-width:0}
+#room-window .eyebrow {display:flex;align-items:center;flex-wrap:wrap;gap:2px 9px;letter-spacing:.055em}
+#room-window .gc-brand {text-transform:none;white-space:nowrap;letter-spacing:.04em}
+#room-window .gc-brand+span {border-left:1px solid var(--brass-line);padding-left:9px;color:var(--text-2);font-variant-numeric:tabular-nums}
+#room-window:not(.wide) .gc-brand+span {text-transform:none;letter-spacing:normal}
 #room-window header .close {font-size:20px;min-height:30px;padding:0 9px}
 .tabs,.auth {display:grid;gap:11px}
 .tabs {grid-template-columns:1fr 1fr;gap:4px}

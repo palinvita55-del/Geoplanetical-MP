@@ -4,6 +4,7 @@ function coopLabels(){
     const table=new Map();
     const rows=[
         ['Мультиплеер','Multiplayer','Multijoueur'],
+        ['Сетевая игра','Network play','Jeu en réseau'],['Подключение','Connection','Connexion'],
         ['Лобби','Lobby','Salon'],['Комната','Room','Session'],['Команда','Team','Équipe'],
         ['Переговоры','Negotiations','Négociations'],['Карта','Map','Carte'],['Архив','Backups','Archives'],
         ['Связь','Connection','Connexion'],['Мир','World','Monde'],['Чат','Chat','Discussion'],

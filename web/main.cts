@@ -64,7 +64,7 @@ async function main(){
    }
    const mods=(await page.evaluate('window.desktop?.mods?.snapshot?.mods?.map(({id,version,status,code,fingerprint})=>({id,version,status,code,fingerprint}))||[]')).value;
    if(!mods.some((m:any)=>m.id==='geoplanetical-coop'&&m.status==='active')){
-     console.error('Мультиплеер отключён. Включите Geoplanetical Coop в управлении модами и заново запустите лаунчер.');
+     console.error('Мультиплеер отключён. Включите Geoplanetical MULTIPLAYER в управлении модами и заново запустите лаунчер.');
      if(testing)throw Error('Mod not active');
      return;
    }
