@@ -2,7 +2,8 @@
 function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     const layer=node('canvas');layer.id='coop-chart';
     layer.style.width=layer.style.height='100%';el.prepend(layer);
-    const ctx=layer.getContext('2d'),marks=new Map();
+    const fixed=layer.getContext('2d'),marks=new Map();
+    let cursorLayer=null,lastCamera=null,lastCursor=null;
     const globe=()=>window.__geo?.globe;
     const seated=()=>room().link&&room().live&&room().people?.some(p=>p.id===room().self&&p.inGame&&!p.waiting);
     const valid=()=>seated()&&globe()&&(!globe().activeBody||globe().activeBody==='earth');
@@ -34,6 +35,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     const same=(a,b)=>a&&b&&a.channel===b.channel&&a.ids.length===b.ids.length&&a.ids.every((id,i)=>id===b.ids[i]);
     function stopSharing(){
         stream=null;cursor=share=false;
+        lastCamera=lastCursor=null;
         if(cursorBox)cursorBox.checked=false;
         if(cameraBox)cameraBox.checked=false;
     }
@@ -46,7 +48,8 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     chat.channel.addEventListener('change',checkSharing);
     function enable(type,on){
         checkSharing();
-        if(type==='cursor')cursor=on;else share=on;
+        if(type==='cursor'){cursor=on;lastCursor=null}
+        else {share=on;lastCamera=null}
         if(!cursor&&!share)return stopSharing();
         stream=audience();
         if(!stream){stopSharing();announce('Выберите получателя в чате.');return}
@@ -96,7 +99,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         const full=marks.size>96;
         if(full)marks.delete(marks.keys().next().value);
         if(!restoring&&(full||m.type!=='cursor'))refreshList();
-        invalidate();
+        invalidate(m.type==='cursor'&&!full);
         return true;
     }
     // Reconcile the host's retained marks, including removals and the 80-item
@@ -203,7 +206,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         }
         return {surface,screen,paths,visible:p=>eye.dot(p)>=cut};
     }
-    function draw(m,{surface,screen,paths,visible}){
+    function draw(m,{surface,screen,paths,visible},ctx){
         const p=m.points.map(surface),tip=p.at(-1),region=m.type==='region'&&p.length>=3;
         if(!tip||p.length===1&&!visible(tip))return;
         const lines=p.length===1?[p]:paths(p,region);
@@ -228,45 +231,88 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         ctx.font='600 13px Segoe UI';ctx.lineWidth=4;ctx.strokeStyle='#111926';ctx.strokeText(text,x+10,y-4);
         ctx.fillStyle=m.color;ctx.fillText(text,x+10,y-4);
     }
-    // Reproject on the next animation frame, including camera offsets from
-    // game panels. When the view is stationary reuse the painted canvas.
-    let frame=null,dirty=true,painted=false,view,projection,previousRadius;
-    function invalidate(){
-        dirty=true;
+    // Keep spherical paths on a static canvas. A moving cursor only repaints
+    // the small set of live cursors. Release the extra surface when idle.
+    let frame=null,dirty=true,cursorDirty=true,painted=false,view,projection,previousRadius;
+    let previousWidth=0,previousHeight=0,previousDpr=0;
+    function invalidate(cursorOnly=false){
+        if(!cursorOnly)dirty=true;
+        cursorDirty=true;
         if(frame===null)frame=requestAnimationFrame(paint);
+    }
+    function releaseCursors(){
+        if(!cursorLayer)return;
+        cursorLayer.width=cursorLayer.height=1;
+        cursorLayer.remove();cursorLayer=null;
     }
     function paint(){
         frame=null;
         const t=performance.now();
-        let expired=false;
-        for(const [k,m] of marks)if(m.deadline<=t){
-            marks.delete(k);dirty=true;
-            if(m.type!=='cursor')expired=true;
+        let expired=false,hasCursors=false,hasFixed=!!points.length;
+        for(const [k,m] of marks){
+            if(m.deadline<=t){
+                marks.delete(k);
+                if(m.type==='cursor')cursorDirty=true;
+                else expired=dirty=true;
+            }else if(!chat.muted.has(m.by)){
+                if(m.type==='cursor')hasCursors=true;
+                else hasFixed=true;
+            }
         }
         if(expired)refreshList();
         const active=marks.size||points.length;
         if(active)frame=requestAnimationFrame(paint);
         const g=globe(),cam=g?.camera,radius=g?.sphere?.geometry?.parameters?.radius;
-        if(!active||document.hidden||!valid()||!cam||!(radius>0)){
-            if(painted){ctx.resetTransform();ctx.clearRect(0,0,layer.width,layer.height);painted=false}
+        if(!active||document.hidden||el.host.inert||!valid()||!cam||!(radius>0)){
+            if(painted){layer.width=layer.height=1;releaseCursors();painted=false}
             return;
         }
         const w=window.innerWidth,h=window.innerHeight,dpr=window.devicePixelRatio||1;
         const width=Math.round(w*dpr),height=Math.round(h*dpr);
         if(!width||!height)return;
-        if(!dirty&&painted&&previousRadius===radius&&layer.width===width&&layer.height===height&&
-           view.equals(cam.matrixWorldInverse)&&projection.equals(cam.projectionMatrix))return;
-        if(layer.width!==width||layer.height!==height){layer.width=width;layer.height=height}
-        ctx.setTransform(width/w,0,0,height/h,0,0);
-        ctx.clearRect(0,0,w,h);
+        const moved=!painted||previousRadius!==radius||previousWidth!==width||previousHeight!==height||
+            previousDpr!==dpr||!view.equals(cam.matrixWorldInverse)||!projection.equals(cam.projectionMatrix);
+        if(!dirty&&!cursorDirty&&!moved)return;
         const project=projector(cam,radius,w,h);
-        for(const m of marks.values())if(!chat.muted.has(m.by))draw(m,project);
-        if(points.length)draw({points,color,type:selected,name:'Черновик'},project);
+        function prepare(canvas,ctx){
+            if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+            ctx.setTransform(width/w,0,0,height/h,0,0);
+            ctx.clearRect(0,0,w,h);
+        }
+        if(dirty||moved){
+            if(hasFixed){
+                prepare(layer,fixed);
+                for(const m of marks.values())if(m.type!=='cursor'&&!chat.muted.has(m.by))draw(m,project,fixed);
+                if(points.length)draw({points,color,type:selected,name:'Черновик'},project,fixed);
+            }else if(layer.width!==1||layer.height!==1)layer.width=layer.height=1;
+        }
+        if(!hasCursors)releaseCursors();
+        else if(cursorDirty||moved){
+            if(!cursorLayer){
+                cursorLayer=node('canvas');
+                Object.assign(cursorLayer.style,{position:'absolute',inset:'0',pointerEvents:'none',width:'100%',height:'100%'});
+                layer.after(cursorLayer);
+            }
+            const ctx=cursorLayer.getContext('2d');
+            prepare(cursorLayer,ctx);
+            for(const m of marks.values())if(m.type==='cursor'&&!chat.muted.has(m.by))draw(m,project,ctx);
+        }
         if(!view){view=cam.matrixWorldInverse.clone();projection=cam.projectionMatrix.clone()}
         else {view.copy(cam.matrixWorldInverse);projection.copy(cam.projectionMatrix)}
-        previousRadius=radius;painted=true;dirty=false;
+        previousWidth=width;previousHeight=height;previousDpr=dpr;
+        previousRadius=radius;painted=true;dirty=cursorDirty=false;
     }
-    setInterval(()=>{checkSharing();if(share&&valid()&&!document.hidden)post('camera',[camera()])},650);
+    // A follower joining a stationary view still needs a recent position.
+    // Keep the heartbeat shorter than the server's 3000/1600 ms lifetimes.
+    const unchanged=(prev,pt,ms)=>prev&&performance.now()-prev.time<ms&&
+        pt.every((x,i)=>Math.abs(x-prev.point[i])<1e-6);
+    setInterval(()=>{
+        checkSharing();
+        if(!share||!valid()||document.hidden)return;
+        const pt=camera();
+        if(validPoint(pt)&&!unchanged(lastCamera,pt,2500)&&post('camera',[pt]))
+            lastCamera={point:pt.slice(),time:performance.now()};
+    },650);
     function at(e){
         if(!valid()||e.composedPath().includes(el.host))return;
         // _latLonAt returns latitude first. The wire format and focusObservation
@@ -278,7 +324,9 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     }
     window.addEventListener('pointermove',e=>{
         if(!cursor||performance.now()-last<180)return;
-        last=performance.now();const pt=at(e);if(pt)post('cursor',[pt]);
+        last=performance.now();const pt=at(e);
+        if(pt&&!unchanged(lastCursor,pt,900)&&post('cursor',[pt]))
+            lastCursor={point:pt,time:last};
     });
     // The game also picks a country on pointerup. Reserve Alt + right click
     // on the globe and keep the hit from the instant the button went down.

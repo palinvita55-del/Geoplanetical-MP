@@ -34,14 +34,63 @@ function connectGamePort({room, output, display, notice, onResult}) {
         return false;
     }
 
+    function remember(link, status) {
+        const {views, delta, ...brief} = status;
+        link.last = {...brief, changed:false, delta:null};
+        if (link.revision && Array.isArray(status.coop.offers) &&
+            !status.coop.offers.some(card => card.received && card.id === link.revision.id)) link.revision = null;
+        display(status.coop);
+    }
+
+    // Native replies are already delivered by MessagePort in FIFO order.
+    // For pushes and panel decisions we post a local marker on the same port.
+    // Hold later replies (including cached pulses) until this marker is applied.
+    function postStatus(link, status, decision = false) {
+        const id = ++sequence;
+        link.frame = {id, status, decision, round:room().round, mode:room().mode};
+        link.port.postMessage({type:'coop-day',id});
+    }
+    function drain(link) {
+        while (link === current && !link.frame && link.after.length) link.after.shift()();
+        syncClock(link);
+    }
+    function applyFrame(link, id) {
+        const frame = link.frame;
+        if (current !== link || frame?.id !== id) return;
+        try {
+            const state = room();
+            if (!state.link || !state.live || state.mode !== frame.mode || state.round !== frame.round) return;
+            const sim = window.__geo?.getSim?.(), client = sim?.client;
+            if (!client || client.closed || client.failure || sim.failure || sim.status?.fault) return;
+            if (older(frame.status, sim.status)) return;
+            try {
+                client.applyStatus(frame.status);
+            } catch {
+                // A filtered follow-up may omit the views which failed here.
+                // Keep the last good brief and wait for a fresh server baseline.
+                link.recovering = state.mode === 'join';
+                if (!link.recovering) link.nextSync = 0;
+                output({kind:'resync'});
+                return;
+            }
+            if (current === link && link.frame === frame) remember(link, frame.status);
+        } finally {
+            if (link.frame === frame) {
+                if (frame.decision) link.deciding = false;
+                link.frame = null;
+                drain(link);
+            }
+        }
+    }
+
     // The port receives a packet before the game's client processes it. Only
     // acknowledge the day once applyStatus has installed the views and clock.
     function syncClock(link) {
-        if (link !== current || !link.last) return;
+        if (link !== current || !link.last || link.frame || link.recovering) return;
         const state = room();
         if (!state.link || !state.live) return;
         const tick = link.last.coop?.syncTick;
-        const waiting = state.mode === 'join' && typeof tick === 'string' && tick && link.ack !== tick;
+        const waiting = state.mode === 'join' && typeof tick === 'string' && tick && link.ack !== tick && link.oldTick !== tick;
         if (!waiting && !link.pull) return;
         const sim = window.__geo?.getSim?.();
         const client = sim?.client;
@@ -73,9 +122,10 @@ function connectGamePort({room, output, display, notice, onResult}) {
         // Use the native request queue so refreshes are ordered with in-flight
         // port replies. A burst of notifications needs at most one follow-up.
         link.pull = false;
-        link.pulling = true;
+        const pull = link.pulling = {generation:link.generation};
         client.request('clock.pulse', {dtSeconds:0, syncPull:true}).then(status => {
-            if (current === link && !client.closed && window.__geo?.getSim?.() === sim &&
+            if (current === link && pull.generation === link.generation && !link.recovering &&
+                !client.closed && window.__geo?.getSim?.() === sim &&
                 status?.coop && !older(status, sim.status)) client.applyStatus(status);
         }).catch(() => {
             if (current === link) link.nextSync = 0;
@@ -87,6 +137,8 @@ function connectGamePort({room, output, display, notice, onResult}) {
 
     function release(link) {
         if (link.timer) clearTimeout(link.timer);
+        link.frame = null;
+        link.after.length = 0;
         link.offStatus?.();
         link.calls.clear();
         link.port.onmessage = null;
@@ -103,6 +155,10 @@ function connectGamePort({room, output, display, notice, onResult}) {
         const guest = state.mode === 'join';
         let args = input.payload ?? {};
         if (input.sessionEpoch != null) link.epoch = input.sessionEpoch;
+        if (link.frame && (command === 'clock.pulse' || command === 'clock.setSpeed' && args.manual !== true)) {
+            link.after.push(()=>processInput(link,input));
+            return;
+        }
         if (command === 'session.shutdown') {
             deliver(link, requestId, {closed: true});
             // The room remembers a guest's exit until the host confirms it.
@@ -125,6 +181,9 @@ function connectGamePort({room, output, display, notice, onResult}) {
         if (command === 'clock.pulse' && link.last) {
             const now = performance.now();
             const forced = args.syncPull === true && link.pulling;
+            // A native request may have waited behind a save across a reconnect.
+            // Scope the reply to the connection which actually dispatched it.
+            if (forced) forced.generation = link.generation;
             if (!guest && state.link && !forced) link.elapsed += Math.max(0, Number(args.dtSeconds) || 0);
             if (!state.link || (!forced && (link.pulling || now < link.nextSync))) {
                 deliver(link, requestId, link.last);
@@ -180,8 +239,15 @@ function connectGamePort({room, output, display, notice, onResult}) {
         const link = {
             port: channel.port1, calls: new Map(), nextSync: 0, elapsed: 0,
             last: null, epoch: 0, revision: null, deciding: false,
-            pull: false, pulling: false, ack: null
+            pull: false, pulling: false, ack: null, oldTick: null,
+            generation: 0, frame: null, after: [], recovering: false
         };
+        // Consume markers before the native listener sees them.
+        channel.port2.addEventListener('message', event => {
+            if (event.data?.type !== 'coop-day') return;
+            event.stopImmediatePropagation();
+            applyFrame(link,event.data.id);
+        });
         current = link;
         link.port.onmessage = ({data}) => {
             if (link === current && Number.isSafeInteger(data?.requestId)) processInput(link, data);
@@ -190,11 +256,15 @@ function connectGamePort({room, output, display, notice, onResult}) {
         window.desktop.simulation.stop(data.id);
     }
 
-    function receive(message) {
+    function receive(message, generation=current?.generation) {
         const link = current;
         if (!link) return;
+        if (link.frame) {
+            link.after.push(()=>receive(message,generation));
+            return;
+        }
         if (message.type === 'event') {
-            link.port.postMessage(message);
+            if (generation === link.generation) link.port.postMessage(message);
             return;
         }
         const ticket = link.calls.get(message.requestId);
@@ -209,7 +279,8 @@ function connectGamePort({room, output, display, notice, onResult}) {
         const body = message.payload;
         const direct = heartbeat || ticket.command === 'clock.setSpeed';
         let status = direct ? body : body?.status;
-        if (status?.coop && older(status, link.last)) {
+        const stale = generation !== link.generation || link.recovering;
+        if (status?.coop && link.last && (stale || older(status, link.last))) {
             status = link.last;
             message = {...message, sessionEpoch:status.sessionEpoch, commitRevision:status.commitRevision,
                 payload:direct ? status : {...body,status}};
@@ -218,19 +289,13 @@ function connectGamePort({room, output, display, notice, onResult}) {
             if (ticket.replyTo && ticket.replyTo === link.revision?.id) link.revision = null;
             if (ticket.note === room().peaceNote) room().peaceNote = '';
         }
-        if (status?.coop) {
-            const {views, delta, ...brief} = status;
-            link.last = {...brief, changed: false, delta: null};
-            if (link.revision && Array.isArray(status.coop.offers) &&
-                !status.coop.offers.some(card => card.received && card.id === link.revision.id)) link.revision = null;
-            display(status.coop);
-        }
         if (!message.ok) notice(message.error?.message || 'Ведущий отклонил действие.');
         if (ticket.original === null) {
-            link.deciding = false;
-            if (status) window.__geo?.getSim()?.client?.applyStatus?.(status);
+            if (status?.coop && !stale && status !== link.last) postStatus(link, status, true);
+            else link.deciding = false;
             link.nextSync = 0;
         } else {
+            if (status?.coop && status !== link.last) remember(link, status);
             link.port.postMessage({...message, requestId: ticket.original});
         }
         if (ticket.method === 'declareWarPlan' && body?.coopWarNotice) notice(body.coopWarNotice);
@@ -238,16 +303,35 @@ function connectGamePort({room, output, display, notice, onResult}) {
         syncClock(link);
     }
 
+    function pushClock(status, generation = current?.generation) {
+        const link = current, state = room();
+        if (!link?.last || generation !== link.generation || link.recovering || state.mode !== 'join' || !state.link || !state.live ||
+            !status?.coop?.syncTick || status.coop.syncTick === link.oldTick || older(status, link.last) ||
+            status.sessionEpoch !== link.last.sessionEpoch ||
+            status.coop.key !== link.last.coop?.key || status.coop.party !== link.last.coop?.party) return;
+        if (link.frame) {
+            link.after.push(()=>pushClock(status,generation));
+            return;
+        }
+        link.pull = false;
+        link.nextSync = performance.now() + (document.hidden || state.economy ? 1050 : status.speedIdx===0 ? 520 : 280);
+        postStatus(link, status);
+    }
     return {
-        receive,
+        receive,pushClock,
         pullClock(retry = false) {
             if (!current) return;
+            if (current.recovering) {
+                if(retry)output({kind:'resync'});
+                return;
+            }
             if (retry) current.ack = null;
             current.pull = true;
             syncClock(current);
         },
         repair(){
             if(!current)return;
+            if(current.recovering){current.recovering=false;current.pull=true}
             // Do not resend writes. Unblock native promises that lost a reply.
             for(const [id,ticket] of current.calls){
                 if(Date.now()-ticket.at<15000||ticket.command==='save.snapshot'||ticket.command==='session.boot')continue;
@@ -269,9 +353,14 @@ function connectGamePort({room, output, display, notice, onResult}) {
         },
         resume() {
             if (!current) return;
+            current.generation++;
+            if (current.frame?.decision) current.deciding = false;
+            current.frame = null;
+            current.recovering = false;
+            current.oldTick = current.last?.coop?.syncTick;
             current.nextSync = 0;
             current.pull = true;
-            syncClock(current);
+            drain(current);
         },
         answer(id, decision) {
             if (!current || current.deciding || !room().link) return;

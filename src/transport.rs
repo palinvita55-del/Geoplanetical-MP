@@ -11,6 +11,8 @@ use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
 
 pub const MAX: usize = 32 * 1024 * 1024;
+// Space to reserve in outgoing buffers for the codec byte and the existing tag.
+pub const FRAME_OVERHEAD: usize = 1 + 16;
 type Result<T> = io::Result<T>;
 fn invalid() -> io::Error {
     io::Error::other("Неверный код или несовместимая версия")
@@ -61,11 +63,11 @@ impl Cipher {
         b[4..].copy_from_slice(&self.seq.to_be_bytes());
         Ok(Nonce::assume_unique_for_key(b))
     }
-    pub fn send(&mut self, s: &mut TcpStream, p: &[u8]) -> Result<()> {
+    pub fn send(&mut self, s: &mut TcpStream, mut p: Vec<u8>, precompressed: bool) -> Result<()> {
         if p.len() > MAX {
             return Err(io::Error::other("Слишком большой пакет"));
         }
-        let mut data = if p.len() >= (if self.congested { 512 } else { 2048 }) {
+        let mut data = if !precompressed && p.len() >= (if self.congested { 512 } else { 2048 }) {
             let mut z = ZlibEncoder::new(
                 vec![1],
                 if self.congested {
@@ -74,13 +76,13 @@ impl Cipher {
                     Compression::fast()
                 },
             );
-            z.write_all(p)?;
+            z.write_all(&p)?;
             z.finish()?
         } else {
-            let mut b = Vec::with_capacity(1 + p.len() + aead::AES_256_GCM.tag_len());
-            b.push(0);
-            b.extend_from_slice(p);
-            b
+            // Owned buffer: slices reserve these bytes when base64 is removed.
+            p.reserve(1 + aead::AES_256_GCM.tag_len());
+            p.insert(0, 0);
+            p
         };
         let nonce = self.take()?;
         self.key
@@ -108,7 +110,12 @@ impl Cipher {
             .open_in_place(nonce, Aad::empty(), &mut b)
             .map_err(|_| invalid())?;
         match data.split_first() {
-            Some((0, rest)) if rest.len() <= MAX => Ok(rest.to_owned()),
+            Some((0, rest)) if rest.len() <= MAX => {
+                let n = rest.len();
+                b.copy_within(1..1 + n, 0);
+                b.truncate(n);
+                Ok(b)
+            }
             Some((1, rest)) => {
                 let mut out = Vec::new();
                 ZlibDecoder::new(rest)
@@ -210,6 +217,27 @@ mod tests {
         }
     }
     #[test]
+    fn precompressed_frame_does_not_run_zlib_again() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let k = random::<16>();
+        let th = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let (mut tx, _) = handshake(&mut s, &k, true).unwrap();
+            tx.congested = true;
+            tx.send(&mut s, vec![8; 16384], true).unwrap();
+            tx.send(&mut s, vec![1; 16384], false).unwrap();
+        });
+        let mut s = TcpStream::connect(addr).unwrap();
+        let (_, mut rx) = handshake(&mut s, &k, false).unwrap();
+        let mut h = [0; 4];
+        assert_eq!(s.peek(&mut h).unwrap(), 4);
+        assert_eq!(u32::from_be_bytes(h) as usize, 16384 + FRAME_OVERHEAD);
+        assert_eq!(rx.read(&mut s).unwrap(), vec![8; 16384]);
+        assert_eq!(rx.read(&mut s).unwrap(), vec![1; 16384]);
+        th.join().unwrap()
+    }
+    #[test]
     fn roundtrip() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
@@ -220,15 +248,15 @@ mod tests {
             let (mut s, _) = l.accept().unwrap();
             let (mut tx, mut rx) = handshake(&mut s, &k, true).unwrap();
             assert_eq!(rx.read(&mut s).unwrap(), b"hello");
-            tx.send(&mut s, &[17; 100000]).unwrap();
+            tx.send(&mut s, vec![17; 100000], false).unwrap();
             assert_eq!(rx.read(&mut s).unwrap(), b"done");
             assert!(rx.read(&mut s).is_err());
         });
         let mut s = TcpStream::connect(addr).unwrap();
         let (mut tx, mut rx) = handshake(&mut s, &k, false).unwrap();
-        tx.send(&mut s, b"hello").unwrap();
+        tx.send(&mut s, b"hello".to_vec(), false).unwrap();
         assert_eq!(rx.read(&mut s).unwrap(), vec![17; 100000]);
-        tx.send(&mut s, b"done").unwrap();
+        tx.send(&mut s, b"done".to_vec(), false).unwrap();
         s.write_all(&17u32.to_be_bytes()).unwrap();
         s.write_all(&[0; 17]).unwrap();
         th.join().unwrap()

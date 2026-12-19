@@ -36,6 +36,12 @@ function coopWire(){
     if(Object.hasOwn(typed,t))return new typed[t](decode(v));
     throw Error('Unsupported game message');
   }
-  return {pack:x=>JSON.stringify(x,replacer),unpack:s=>JSON.parse(s,reviver)};
+  // Skip the per-property reviver on plain messages. Escaped property names
+  // (including a Unicode escape spelling "__gc") still take the full path.
+  function unpack(s){
+    if(typeof s==='string'&&!s.includes('"__gc"')&&!s.includes('\\u'))return JSON.parse(s);
+    return JSON.parse(s,reviver);
+  }
+  return {pack:x=>JSON.stringify(x,replacer),unpack};
 }
 if(typeof module!=='undefined')module.exports=coopWire();

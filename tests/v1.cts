@@ -77,9 +77,28 @@ test('reservations, spectator quota and time restricted shared data',()=>{
     assert.equal(b.state(q).markers.length,0);
     advance(11000);assert.equal(b.state(a).markers.length,0);
     b.transmit(v,{action:'voice',channel:'watch',audio:'AA=='});
-    assert.equal(v.received.at(-1).kind,'voice');assert.equal(r.received.length,0);
+    assert.equal(v.received.length,0);assert.equal(r.received.length,0);
     for(let i=0;i<1010;i++)b.result(q,'demo',i,0,true,'');
     assert.equal(b.log(a).length,1000);assert.equal(b.log(r).length,0);
+});
+test('voice and camera skip their source but keep the exact private audience',()=>{
+    const {b,people:[a,p,q,r,v]}=setup();
+    b.setLive(true);
+    b.transmit(p,{action:'voice',channel:'party',audio:'AA=='});
+    assert.deepEqual(a.received,[{kind:'voice',id:p.id,audio:'AA=='}]);
+    const marker={action:'marker',channel:'party',points:[[20,10,2]],audience:[a.id,p.id]};
+    b.transmit(p,{...marker,type:'camera'});
+    assert.equal(a.received.at(-1).marker.type,'camera');
+    assert.deepEqual([p,q,r,v].map(s=>s.received.length),[0,0,0,0]);
+    b.transmit(p,{...marker,type:'cursor'});
+    b.transmit(p,{...marker,type:'pin'});
+    assert.deepEqual(p.received.map((row:any)=>row.marker.type),['cursor','pin']);
+    assert.equal(a.received.length,4);
+    assert.deepEqual([q,r,v].map(s=>s.received.length),[0,0,0]);
+    q.key=q.party='';q.observer=true;
+    b.transmit(v,{action:'voice',channel:'watch',audio:'AA=='});
+    assert.deepEqual(q.received,[{kind:'voice',id:v.id,audio:'AA=='}]);
+    assert.equal(v.received.length,0);assert.equal(r.received.length,0);
 });
 test('selective divergence detection ignores unrelated subscriptions',()=>{
     const s:any={online:true,key:'643'},views={shell:{day:3,playerKey:'643',countries:[{key:'643',gdp:5}],wars:[]},hud:{budgetBalancePct:2},'player.control':{partyId:'ER'},'globe.structure':{provinces:[{id:1,countryKey:'643'}]}};

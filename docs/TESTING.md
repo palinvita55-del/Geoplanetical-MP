@@ -1,8 +1,8 @@
 # Проверки Geoplanetical MULTIPLAYER
 
-**1.0.0-rc.9** · Windows x64 · Geoplanetical **1.2.8** · Steam **27533061**
+**1.0.0-rc.10** · Windows x64 · Geoplanetical **1.2.8** · Steam **27533061**
 
-Этот документ входит в архив исходников **source**. Для сборки **win64** откройте [руководство по проверкам на GitHub](https://github.com/palinvita55-del/Geoplanetical-MP/blob/v1.0.0-rc.9/docs/TESTING.md). Установка и обновление описаны в [README](../README.md).
+Установка и обновление описаны в [README](../README.md). Все участники должны использовать rc.10. Для проверки общей задержки сравнивайте время подтверждения дня отдельно от пинга и времени расчёта симуляции.
 
 Выполняйте команды в PowerShell по одной. Перед следующей проверкой дождитесь завершения предыдущей. Если команда завершилась с ошибкой, сохраните её вывод и проверьте версию игры и мода.
 
@@ -47,14 +47,14 @@
 ```powershell
 .\Geoplanetical-Coop.exe --selftest --tools --counter
 .\Geoplanetical-Coop.exe --selftest --guest --observer
-.\Geoplanetical-Coop.exe --selftest --guest --personal --reconnect
+.\Geoplanetical-Coop.exe --selftest --guest --personal --reconnect --during-save
 ```
 
 | Сценарий | Что проверяет |
 | --- | --- |
 | Ведущий | Окно мультиплеера, чат, метку на карте, встречные условия и заключение мира, совпадение игровых дат и сохранение |
 | Наблюдатель | Вход без выбора страны и партии, наблюдение за миром и переход к управлению страной |
-| Гость | Переподключение, создание личного сохранения и его загрузку в одиночной игре |
+| Гость | Возврат после обрыва, мир, два подтверждённых дня при ещё идущей передаче файла, загрузку сохранения первого дня в одиночной игре |
 
 ## Проверки из исходников
 
@@ -66,7 +66,7 @@
 cargo fmt --check
 cargo clippy --all-targets --release --locked -- -D warnings
 cargo test --release --locked
-.\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts tests\v1.cts tests\releases.cts tests\updater.cts tests\timeline.cts
+.\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts tests\v1.cts tests\releases.cts tests\updater.cts tests\timeline.cts tests\climate.cts tests\archive.cts tests\ui-perf.cts tests\flow.cts tests\view-delta.cts
 .\runtime\node.exe tests\local.cts
 ```
 

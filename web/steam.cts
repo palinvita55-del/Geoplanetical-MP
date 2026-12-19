@@ -19,6 +19,30 @@ function steamLink(api:any,notify:(s:string)=>void){
   const p2p=api.networking;
   const allowed=new Set<string>(),links=new Map<string,any>();
   let bound=0,local:any=null,stopped=false;
+  // Avoid a fixed 12 ms gap for every 64 packets. Yield to Node after a
+  // bounded amount of work and force a timer turn even on a continuous feed.
+  let timer:any=null,immediate:any=null,idlePoll=false,hotUntil=0,bursts=0;
+  function schedule(backlog:boolean){
+    if(stopped)return;
+    if(backlog&&bursts<3){
+      bursts++;
+      // Keep this turn referenced: otherwise an idle event loop can sleep
+      // until an unrelated timer even though the native queue is non-empty.
+      immediate=setImmediate(poll);
+      return;
+    }
+    bursts=0;
+    idlePoll=!backlog&&performance.now()>=hotUntil;
+    timer=setTimeout(poll,backlog?1:idlePoll?12:4);
+    if(!backlog)timer.unref();
+  }
+  function activity(){
+    hotUntil=performance.now()+160;
+    if(idlePoll&&timer&&!stopped){
+      clearTimeout(timer);timer=null;
+      schedule(false);
+    }
+  }
   const reg=api.callback,events=reg.SteamCallback;
   const req=reg.register(events.P2PSessionRequest,({remote}:any)=>{
     if(!stopped&&allowed.has(String(remote)))p2p.acceptP2PSession(remote);
@@ -31,10 +55,11 @@ function steamLink(api:any,notify:(s:string)=>void){
     const push=(data:Buffer)=>{
       const head=Buffer.alloc(16);head.write('GCP1',0);token.copy(head,4);head.writeUInt32BE(row.tx++,12);
       if(!p2p.sendP2PPacket(BigInt(remote),p2p.SendType.Reliable,Buffer.concat([head,data])))socket.destroy();
+      else activity();
     };
     socket.setNoDelay(true);socket.setTimeout(110000,()=>socket.destroy());
     socket.on('error',()=>socket.destroy());
-    socket.on('data',(b:Buffer)=>{for(let i=0;i<b.length;i+=65536)push(b.subarray(i,i+65536))});
+    socket.on('data',(b:Buffer)=>{for(let i=0;i<b.length&&!socket.destroyed;i+=65536)push(b.subarray(i,i+65536))});
     socket.on('close',()=>{if(links.get(remote)===row){links.delete(remote);if(!stopped)push(Buffer.alloc(0))}});
     return row;
   }
@@ -49,25 +74,39 @@ function steamLink(api:any,notify:(s:string)=>void){
     if(seq!==r.rx++||data.length===16||r.socket.writableLength>40*1024*1024){r.socket.destroy();return}
     r.socket.write(data.subarray(16));
   }
-  const timer=setInterval(()=>{
+  function poll(){
+    timer=immediate=null;idlePoll=false;
+    if(stopped)return;
     try{
       api.runCallbacks();
-      for(let n=0;n<64;n++){
+      const deadline=performance.now()+2;
+      let n=0,bytes=0,backlog=false;
+      while(!stopped){
         const size=p2p.isP2PPacketAvailable();
         if(!size||size>1048576)break;
+        if(n>=64||bytes>=512*1024||(n&&performance.now()>=deadline)){
+          backlog=true;break;
+        }
         const packet=p2p.readP2PPacket(size);
         if(!packet)break;
+        n++;bytes+=size;
         consume(String(packet.steamId.steamId64),packet.data);
       }
+      if(n)activity();
+      schedule(backlog);
     }catch{notify('Ошибка подключения Steam P2P.');stop()}
-  },12);timer.unref();
+  }
+  schedule(false);
   function closeDial(){
     const listener=local;local=null;
     listener?.close();
     allowed.clear();for(const link of links.values())link.socket.destroy();links.clear();
   }
   function stop(){
-    if(stopped)return;stopped=true;clearInterval(timer);req.disconnect();loss.disconnect();
+    if(stopped)return;stopped=true;
+    if(timer)clearTimeout(timer);
+    if(immediate)clearImmediate(immediate);
+    req.disconnect();loss.disconnect();
     closeDial();
   }
   return {me,stop,

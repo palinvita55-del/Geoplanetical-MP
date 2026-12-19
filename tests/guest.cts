@@ -159,6 +159,8 @@ async function check(page:any,game:string){
    await advance(1);
    await until('sim?.day===1','guest follows host clock',60);
    if(process.argv.includes('--personal')){
+     const concurrent=process.argv.includes('--during-save');
+     if(concurrent)peer.input({kind:'lobby',action:'rules',value:{bandwidth:3072}});
      const before=await request('coop.info');
      await evalUi('if($.querySelector("#room-window").hidden)$.querySelector("#tab").click()');
      await until('!!$.querySelector("#save-personal:not([hidden]):enabled")','personal button',15);
@@ -166,6 +168,13 @@ async function check(page:any,game:string){
      await until('!!document.querySelector("#saves-overlay:not(.hidden) .mode-save")&&!document.querySelector("#saves-overlay").hasAttribute("aria-busy")','native save dialog',30);
      await evalUi('const bar=$.querySelector("#gc-progress progress");window.testTransfer=[];new MutationObserver(()=>window.testTransfer.push(bar.value)).observe(bar,{attributes:true,attributeFilter:["value"]})');
      await evalUi('document.getElementById("saves-name").value="SoloGuest";document.getElementById("saves-create").click()');
+     if(concurrent){
+       await until('window.testTransfer.some(x=>x>0&&x<100)','save in flight',55);
+       await advance(2);
+       await until('sim?.day===2&&!window.testTransfer.includes(100)','guest day 2 while receiving save',25);
+       await advance(3); // the host accepted the actual renderer's ACK for day 2
+       await until('sim?.day===3&&!window.testTransfer.includes(100)','guest day 3 while receiving save',25);
+     }
      await until('!document.getElementById("saves-create").disabled && !document.getElementById("saves-overlay").hasAttribute("aria-busy")','native save finished',220);
      const progress=await evalUi('return window.testTransfer');
      assert.ok(progress.includes(100)&&progress.some((n:number)=>n>0&&n<100));
@@ -176,10 +185,11 @@ async function check(page:any,game:string){
      assert.equal(files[0][1],'643');assert.equal(files[0][2],1);
      assert.match(files[0][3],/^solo-[a-f0-9]{32}$/);
      assert.ok(!files[0][4]);
-     assert.deepEqual(await request('coop.info'),before);
+     if(!concurrent)assert.deepEqual(await request('coop.info'),before);
      await evalUi('document.getElementById("saves-close").click()');
-     await advance(2);
-     await until('sim?.day===2','live game continued to day 2 after local save',70);
+     const next=concurrent?4:2;
+     await advance(next);
+     await until('sim?.day==='+next,'live game continued to day '+next+' after local save',70);
    }
    log('PASS guest UI',party);
  }finally{peer.close();child.stdin.end()}

@@ -62,8 +62,17 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
     if(event.ev==='close')state.ignoreBlocks=false;
     if(event.ev==='data'&&event.body.length<1000&&event.body.includes('Команда уже обработана'))state.duplicate=true;
     if(state.ignoreBlocks && event.ev==='data')return;
-    if(state.reconnected && state.blocks===2 && event.ev==='data' && event.body?.startsWith('{"kind":"save-block"') && state.resumedAt==null)state.resumedAt=JSON.parse(event.body).index;
-    if(state.breakCopy && event.ev==='data' && event.body?.startsWith('{"kind":"save-block"')){
+    // Interrupt before delivery of the second logical block. Its first
+    // slice carries the file block number even when the payload is compressed.
+    let block;
+    if(event.ev==='data'&&(state.breakCopy||state.reconnected&&state.resumedAt==null)){
+       if(event.body?.startsWith('{"kind":"save-block"'))block=JSON.parse(event.body).index;
+       else if(event.body?.startsWith('{"kind":"slice"')){
+          const part=JSON.parse(event.body);if(part.index===0)block=part.block;
+       }
+    }
+    if(state.reconnected&&state.blocks===2&&block!=null&&state.resumedAt==null)state.resumedAt=block;
+    if(state.breakCopy&&block!=null){
         if(++state.blocks===2){
             state.breakCopy=false;state.ignoreBlocks=true;
             room.drop();

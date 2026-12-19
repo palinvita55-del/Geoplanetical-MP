@@ -71,7 +71,7 @@ async function main(){
    if(mods.some((m:any)=>m.code&&m.status==='active'))throw Error('Для сетевой сессии отключите сторонние скриптовые моды и перезапустите игру.');
    const read=(name:string)=>fs.readFileSync(path.join(__dirname,name),'utf8');
    const profile=require('./profile.cts').profile(path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop'));
-   room=managedRoom(game,transport,send,undefined,{profile,mods,scanInterface:testing?'127.0.0.1':undefined});
+   room=managedRoom(game,transport,send,undefined,{profile,mods,pushClock:true,scanInterface:testing?'127.0.0.1':undefined});
    const menu="typeof window.__geo?.getSim==='function' && !window.__geo.getSim() && !!document.querySelector('#screen-menu.active.revealed:not([inert])')";
    const busy=()=>Error('Выйдите из комнаты и вернитесь в главное меню для обновления.');
    async function ready(){

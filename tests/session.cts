@@ -214,7 +214,7 @@ async function check({client,until,subs,log,wait}:any){
     await Promise.all([b.readDay(activeDay+1),c.readDay(activeDay+1)]);
     log('PASS all players share each day, spectators count only after taking a seat');
     await host.request('session.shutdown');
-    log('PASS v6');
+    log('PASS v7');
   }finally{
      // The isolated profile now contains checkpoints as well.
      fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});
