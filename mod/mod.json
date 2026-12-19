@@ -1,7 +1,7 @@
 {
   "id": "geoplanetical-coop",
   "name": "Geoplanetical MULTIPLAYER",
-  "version": "1.0.0-rc.7",
+  "version": "1.0.0-rc.8",
   "tier": "presentation",
   "contentApi": 1,
   "description": "До 8 участников по LAN. Управляйте разными странами или одной страной вместе, ведите переговоры и делайте личные сохранения. Для наблюдения страна не нужна. Запустите Geoplanetical-Coop.exe и нажмите «Мультиплеер»."

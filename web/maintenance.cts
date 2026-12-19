@@ -157,6 +157,7 @@ function switchVersion(next:string){
             const expected=old.markerHash||(fs.existsSync(source)?hash(source):null);
             const actual=crypto.hash('sha256',before);
             const priorRC=prev==='base'&&[
+                'f76a9e0bc23eb90f2ab81fe0a4b468f9bceb14a39310f690bcce27c091cdbfbb',
                 '5c5104b7ba148bc277f7e765e586ebb6b933fa33dc8b4eb4e364bf36cc699f77',
                 '1e7e6818453d0f743cd9afd9144e31aa53f0e3cf5241f2a14a09a72d9e802ed0',
                 '4cd05c40a1e52356cf9ad5c575e115855b8750858f51502c9f2cafb8063c6c8b',
