@@ -2,7 +2,7 @@
 
 **1.0.0-rc.8** · Windows x64 · Geoplanetical **1.2.8** · Steam **27533061**
 
-Этот документ входит в архив исходников **source**. Для сборки **win64** откройте [руководство по проверкам на GitHub](https://github.com/palinvita55-del/Geoplanetical-Coop/blob/v1.0.0-rc.8/docs/TESTING.md). Установка и обновление описаны в [README](../README.md).
+Этот документ входит в архив исходников **source**. Для сборки **win64** откройте [руководство по проверкам на GitHub](https://github.com/palinvita55-del/Geoplanetical-MP/blob/v1.0.0-rc.8/docs/TESTING.md). Установка и обновление описаны в [README](../README.md).
 
 Выполняйте команды в PowerShell по одной. Перед следующей проверкой дождитесь завершения предыдущей. Если команда завершилась с ошибкой, сохраните её вывод и проверьте версию игры и мода.
 

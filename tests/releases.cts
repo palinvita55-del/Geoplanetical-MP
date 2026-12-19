@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict'),child=require('node:child_process');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const {validTag,newer,selectRelease,latest,download}=require('../web/releases.cts');
-const slug='palinvita55-del/Geoplanetical-Coop',api='https://api.github.com/repos/'+slug;
+const slug='palinvita55-del/Geoplanetical-MP',api='https://api.github.com/repos/'+slug;
 const repo={id:1502410204,private:true,full_name:slug};
 const bytes=Buffer.from('local archive fixture');
 const digest='sha256:'+crypto.hash('sha256',bytes);

@@ -1,7 +1,7 @@
 // HTTPS only. The renderer never supplies URLs, credentials or archive paths.
 const fs=require('node:fs/promises'),path=require('node:path');
 const child=require('node:child_process'),crypto=require('node:crypto');
-const repo='palinvita55-del/Geoplanetical-Coop',repoId=1502410204;
+const repo='palinvita55-del/Geoplanetical-MP',repoId=1502410204;
 const api='https://api.github.com/repos/'+repo;
 const maxZip=200*1024*1024,maxJson=8*1024*1024;
 const assetHosts=new Set(['release-assets.githubusercontent.com','objects.githubusercontent.com',
