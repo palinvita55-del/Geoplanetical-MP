@@ -1,6 +1,6 @@
-Geoplanetical Coop 1.0.0-rc.5   /   Windows x64, Geoplanetical 1.2.7
-Сборка Steam 27483098. Контрольная сумма симуляции SHA-256
-bc75e9e229e5c2ece7f350aa0383176d4c6a9db6bc5fd14a92fbbddb5b0a00fb
+Geoplanetical Coop 1.0.0-rc.6   /   Windows x64, Geoplanetical 1.2.8
+Сборка Steam 27533061. Контрольная сумма симуляции SHA-256
+8bf0e7fa365029b6397afc550296779d87eda99a2faa3f3292f31daf06419951
 
 Проверки в игровой сборке win64
 

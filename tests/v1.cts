@@ -93,7 +93,7 @@ test('checkpoint reassembly, missing chunk, incremental reuse, pin, export, corr
     const temp=fs.mkdtempSync(path.join(os.tmpdir(),'coop-unit-'));
     t.after(()=>fs.rmSync(temp,{force:true,recursive:true}));
     const a=vault(path.join(temp,'a')),b=vault(path.join(temp,'b'));
-    const snapshot={meta:{saveVersion:'1.2.7',campaignId:'test',inGameDay:0},artifact:{parts:['core','countries','construction','cgetrade','people','finance','transport','statistics'].map((id,i)=>({
+    const snapshot={meta:{saveVersion:'1.2.8',campaignId:'test',inGameDay:0},artifact:{parts:['core','countries','construction','cgetrade','people','finance','transport','statistics'].map((id,i)=>({
         id,compression:'identity',rawBytes:200000,bytes:Buffer.alloc(200000,i)
     }))}};
     const id=a.capture(snapshot,[],'test',{},[]),m=a.read(id);
@@ -112,6 +112,34 @@ test('checkpoint reassembly, missing chunk, incremental reuse, pin, export, corr
     assert.ok(b.list().some((r:any)=>r.id===id));assert.equal(b.list().length,7);
     fs.writeFileSync(path.join(temp,'b','checkpoints-v1',m.parts[1].hash+'.bin'),'bad');
     assert.throws(()=>b.load(id));assert.throws(()=>b.read('../test'));
+});
+
+test('upgrading a campaign retains its old checkpoints and original bytes for rollback',t=>{
+    const temp=fs.mkdtempSync(path.join(os.tmpdir(),'coop-upgrade-'));
+    t.after(()=>fs.rmSync(temp,{force:true,recursive:true}));
+    const before=vault(path.join(temp,'before')),after=vault(path.join(temp,'after'));
+    const snapshot=(saveVersion:string,inGameDay:number)=>({
+        meta:{saveVersion,campaignId:'same-campaign',inGameDay},
+        artifact:{parts:['core','countries','construction','cgetrade','people','finance','transport','statistics'].map(id=>{
+            // Some parts are shared across versions, but the core is unique per save.
+            const bytes=Buffer.from(id==='core'?saveVersion+'/'+inGameDay:id);
+            return {id,compression:'identity',rawBytes:bytes.length,bytes};
+        })}
+    });
+    const old=before.capture(snapshot('1.2.7',3),[],'auto',{},[]);
+    assert.equal(after.importFile(before.archive(old)),old);
+    const oldManifest=before.read(old);
+    assert.equal(after.receive(oldManifest).next().done,old);
+    for(let day=4;day<=12;day++)after.capture(snapshot('1.2.8',day),[],'auto',{},[]);
+    assert.equal(after.list().length,7);
+    assert.deepEqual(after.read(old),oldManifest);
+    const restored=after.load(old);
+    assert.equal(restored.formatVersion,3);
+    assert.equal(restored.meta.saveVersion,'1.2.7');
+    assert.equal(Buffer.from(restored.parts[0].bytes).toString(),'1.2.7/3');
+    assert.throws(()=>after.capture(snapshot('1.2.9',13),[],'auto',{},[]));
+    assert.throws(()=>after.receive({...oldManifest,meta:{...oldManifest.meta,saveVersion:'1.2'}}));
+    assert.equal(after.list().length,7);
 });
 
 test('a live preview grants no access, and a changed audience blocks pending coordinates',()=>{

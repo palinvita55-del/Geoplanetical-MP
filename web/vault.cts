@@ -2,12 +2,14 @@
 // Never trust a path, slot id or compressed byte count from a peer.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),z=require('node:zlib');
 const ids=['core','countries','construction','cgetrade','people','finance','transport','statistics'];
+// Keep native versions intact. The game validates the old schema when booting.
+const saveVersions=new Set(['1.2.7','1.2.8']);
 const digest=(x:any)=>crypto.hash('sha256',x);
 const valid=(s:any)=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
 const requireValid=(v:any)=>{if(!v)throw Error('Повреждена контрольная точка. Загрузка отменена.')};
 const chunk=192*1024;
 function verify(m:any){
-    requireValid(m?.format===1&&m.meta?.saveVersion==='1.2.7'&&Number.isSafeInteger(m.meta.inGameDay)&&
+    requireValid(m?.format===1&&saveVersions.has(m.meta?.saveVersion)&&Number.isSafeInteger(m.meta.inGameDay)&&
        typeof m.meta.campaignId==='string'&&Array.isArray(m.parts)&&m.parts.length===8&&
        Array.isArray(m.players)&&m.players.length<=8&&m.players.every((p:any)=>typeof p.name==='string'&&typeof p.party!=='object')&&
        ids.every(id=>m.parts.some((p:any)=>p.id===id)));
@@ -78,12 +80,14 @@ function vault(folder:string){
         return id;
     }
     function rotate(m:any,id:string){
-        // Keep six recent unpinned snapshots per campaign. Never touch .gsav.
+        // Keep six unpinned copies per campaign and native version. The first
+        // days after an upgrade must not evict snapshots usable on rollback.
         const items=list(),keep=new Set();let seen=0;
         if(!items.some(r=>r.broken)){
             for(const r of items){
                 const row=read(r.id);
-                if(!r.pinned&&row.meta.campaignId===m.meta.campaignId&&++seen>6&&r.id!==id){
+                if(!r.pinned&&row.meta.campaignId===m.meta.campaignId&&
+                   row.meta.saveVersion===m.meta.saveVersion&&++seen>6&&r.id!==id){
                     fs.unlinkSync(loc(r.id,'.json'));
                     if(row.title==='Ручная копия')fs.unlinkSync(loc(r.id,'.pin'));
                     continue;

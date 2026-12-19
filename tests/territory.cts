@@ -11,16 +11,16 @@ const threads = require('node:worker_threads');
 async function loadSimulation(game:string) {
     // Expose the private preparation function in this local copy only. Its
     // version check and all production substitutions must succeed unchanged.
-    const file = require.resolve('../web/engine127.cts');
+    const file = require.resolve('../web/engine128.cts');
     const source = stripTypeScriptTypes(readFileSync(file, 'utf8'));
     const load = compileFunction(source+'\nreturn prepare;', ['module','require','__dirname'], {filename:file});
     const prepare = load({}, createRequire(file), dirname(file));
     const {script, bundle, assetRoot, resources} = prepare(game);
-    const point = 'var D5r=typeof self';
+    const point = 'var q9r=typeof self';
     const index = script.indexOf(point);
     assert.ok(index >= 0 && script.lastIndexOf(point) === index);
-    const probe = 'globalThis.__territoryProbe={register:QSn,occupy:rw,eligible:$N,'+
-        'capitulated:XN,terms:dAe,validate:sBt,release:Epo,mirror:coopMirror};\n';
+    const probe = 'globalThis.__territoryProbe={register:Zkn,occupy:Kw,eligible:zF,'+
+        'capitulated:qF,terms:Bie,validate:BQt,release:u3o,mirror:coopMirror};\n';
     const platform = require(join(resources, 'electron', 'simulation-node-platform.js'));
     platform.installNodeSimulationPlatform({bundle, assetRoot, parentPort:threads.parentPort});
     const worker = new Script(script.slice(0,index)+probe+script.slice(index), {filename:bundle});

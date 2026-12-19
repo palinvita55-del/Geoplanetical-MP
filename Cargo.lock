@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "geocoop"
-version = "1.0.0-rc.5"
+version = "1.0.0-rc.6"
 dependencies = [
  "flate2",
  "ring",

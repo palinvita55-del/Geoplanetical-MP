@@ -9,7 +9,7 @@ const personal=require('./personal.cts');
 const directory=require('./directory.cts');
 const profiles=require('./profile.cts');
 const sync=require('./sync.cts');
-const PROTOCOL='gc-'+require('../mod/mod.json').version+'/27483098/v5';
+const PROTOCOL='gc-'+require('../mod/mod.json').version+'/27533061/v5';
 const port=41941;
 const fresh=()=>crypto.randomBytes(20).toString('hex');
 const nameOf=(x:any)=>String(x||'Игрок').replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069<>]/g,'').trim().slice(0,24)||'Игрок';
@@ -742,7 +742,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      if(msg.kind==='hello'){
        const deny=(reason:string)=>send(id,{kind:'denied',reason});
        if([...seats.values()].some(p=>p.conn===id))return transport({cmd:'drop',id});
-       if(msg.protocol!==PROTOCOL)return deny('Разные версии игры или мультиплеера. Нужна сборка 27483098 и одинаковый мод.');
+       if(msg.protocol!==PROTOCOL)return deny('Разные версии игры или мультиплеера. Нужна сборка 27533061 и одинаковый мод.');
        if(msg.mods!==mods)return deny('Список или версии активных модов не совпадают с ведущим.');
        if(!profiles.valid(msg.identity))return deny('Неверный профиль игрока.');
        let s=msg.ticket&&[...seats.values()].find(p=>p.ticket===msg.ticket&&p.identity===msg.identity&&p.id!=='0');
@@ -965,7 +965,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      if(profile.folder)require('./maintenance.cts').report('network',e.message);
      if(mode==='join'&&ticket&&!resumedCold){disconnected();return}
      if(mode==='opening'||mode==='join')reset();
-     say(/10048|already in use|занят|использован/i.test(e.message)?'Адрес или порт 41941 уже занят. Закройте другую комнату или смените адаптер.':/код|версия/.test(e.message)?'Проверьте код приглашения, пароль и версии мода.':e.message);
+     say(/10048|already in use|занят|использован/i.test(e.message)?'Адрес или порт 41941 уже занят. Закройте другую комнату или смените адаптер.':/код|версия/.test(e.message)?'Проверьте код, пароль и версии игры и мода. Нужна Geoplanetical 1.2.8 и одинаковая версия мода.':e.message);
    }else if(e.ev==='open')connected(e.id);
    else if(e.ev==='close'){
       if(mode==='join'&&e.id==='host')disconnected();

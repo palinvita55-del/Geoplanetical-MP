@@ -47,7 +47,8 @@ function install(){
   if (marker.version !== expected.version) {
     // Only exact stock markers from prior releases may be replaced.
     const hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
-    if (!['4cd05c40a1e52356cf9ad5c575e115855b8750858f51502c9f2cafb8063c6c8b',
+    if (!['1e7e6818453d0f743cd9afd9144e31aa53f0e3cf5241f2a14a09a72d9e802ed0',
+          '4cd05c40a1e52356cf9ad5c575e115855b8750858f51502c9f2cafb8063c6c8b',
           'c56a1151600c52a3175072ffb5a1b10591798cd26081ece15ca4c2f2a6d1e8d2',
           'fc57cd7e18b62e0c4aac466bd6ca3716832020258f3d0b581c0764597fe46fdc',
           'e6c2fd8c46f17f48938db3c25cb4701c433bfcecac8728992982985d4fc96c03',
