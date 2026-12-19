@@ -3,7 +3,7 @@ function coopLogin({node,btn,line,send,announce},adapters,visible) {
   let host=true,nick='Игрок',address='',code='',allow='',title='',limit=8,shared=false;
   let ip=adapters[0]?.ip||'127.0.0.1',servers=[],recent=[],searching=false,past=false,list,refresh;
   let hostPass='',guestPass='';
-  try{nick=localStorage.getItem(key)||nick}catch{}
+  try{nick=localStorage.getItem(key)||nick;const preferred=localStorage.getItem('gc.adapter');if(adapters.some(a=>a.ip===preferred))ip=preferred}catch{}
   const passwordHint=()=>node('small','Пароль передайте отдельно от приглашения.');
   function browse(){
     if(host||!visible()||searching)return;
@@ -40,11 +40,11 @@ function coopLogin({node,btn,line,send,announce},adapters,visible) {
     }
     if(recent.length){
       list.append(line(node('h3','Недавние'),btn('Очистить',()=>send({kind:'history-clear'}),'subtle small')));
-      for(const entry of recent){
+      for(const entry of [...recent].sort((a,b)=>Number(b.favorite)-Number(a.favorite))){
         const item=btn('',()=>choose(entry,true),'server');
         item.append(line(node('strong',entry.title),node('small',entry.resume?'Вернуться':'Выбрать')),
           node('small',entry.address+(entry.locked?' · пароль':'')+(entry.party?' · '+entry.party:'')));
-        list.append(item);
+        list.append(line(item,btn(entry.favorite?'★':'☆',()=>send({kind:'favorite',address:entry.address}),'small')));
       }
     }
   }
@@ -68,7 +68,7 @@ function coopLogin({node,btn,line,send,announce},adapters,visible) {
       const select=node('select');select.id='adapter';
       for(const row of adapters)select.add(new Option(row.name+' · '+row.ip,row.ip));
       select.add(new Option('Steam P2P · экспериментально','steam'));
-      select.value=ip;select.onchange=()=>{ip=select.value;repaint()};
+      select.value=ip;select.onchange=()=>{ip=select.value;localStorage.setItem('gc.adapter',ip);repaint()};
       const cap=node('label','Мест'),seats=node('select');seats.id='limit';
       for(let i=2;i<=8;i++)seats.add(new Option(String(i),String(i)));
       seats.value=String(limit);seats.onchange=()=>limit=Number(seats.value);
@@ -114,12 +114,12 @@ function coopLogin({node,btn,line,send,announce},adapters,visible) {
     else{
       refresh=btn('Обновить',browse,'small subtle');
       list=node('div','','servers');
-      box.append(line(node('h3','Локальная сеть'),refresh),list,node('small','Подключайтесь к знакомым. Ведущий может видеть ваш IP-адрес.'));
+      box.append(btn('Принимать приглашения Steam',()=>send({kind:'steam-listen'}),'small subtle'),line(node('h3','Локальная сеть'),refresh),list,node('small','Подключайтесь к знакомым. Ведущий может видеть ваш IP-адрес.'));
       draw();queueMicrotask(browse);
     }
     return box;
   }
-  return {form,results(items){servers=items;searching=false;draw()},
+  return {form,steam(code){if(host||!list)return;choose({address:code,code:'',locked:false},false)},results(items){servers=items;searching=false;draw()},
     history(items){recent=items;if(!items.length)past=false;draw()},
     joined(){hostPass='';guestPass=''}};
 }

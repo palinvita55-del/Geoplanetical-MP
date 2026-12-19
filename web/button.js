@@ -58,7 +58,7 @@ function mountMultiplayerButton(element, panel, toggle) {
     }
     connection({mode:'off'});
     element.append(button);
-    const key='geoplanetical-coop.position.v1';
+    let key='geoplanetical-coop.position.v1';
     const clamp=(n,max)=>Math.min(Math.max(0,n),Math.max(0,max));
     const edges=()=>({
         w: Math.max(0,element.host.clientWidth-button.offsetWidth-24),
@@ -94,6 +94,13 @@ function mountMultiplayerButton(element, panel, toggle) {
         button.style.top=Math.round(12+clamp(relative.y*h,h))+'px';
         placeWindow();
     }
+    button.addEventListener('gc-layout',e=>{
+        const next='geoplanetical-coop.position.v1'+(e.detail?'.map':'');
+        if(next===key)return;
+        key=next;
+        try{const pos=JSON.parse(localStorage.getItem(key));if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y))relative=pos}catch{}
+        layout();
+    });
     const remember=()=>{try{localStorage.setItem(key,JSON.stringify(relative))}catch{}};
     function move(left,top) {
         const {w,h}=edges();

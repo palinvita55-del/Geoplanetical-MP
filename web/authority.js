@@ -87,10 +87,20 @@ async function coopAs(host,seat,operation,focus=true){
 function coopInfo(w,seat,room){
   const active=iA(w);
   return {version:room.version,day:w.day,key:seat.key,party:seat.party,role:active.parliamentaryRole,
-    observer:!!seat.observer,executive:!seat.observer&&active.controlsExecutive,offers:seat.observer?[]:gcCards(w,seat),players:[...room.players.values()].map(s=>({id:s.id,key:s.key,party:s.party,observer:!!s.observer}))};
+    signed:(room.signed||[]).filter(r=>r.to===seat.key||r.from===seat.key),observer:!!seat.observer,executive:!seat.observer&&active.controlsExecutive,offers:seat.observer?[]:gcCards(w,seat),players:[...room.players.values()].map(s=>({id:s.id,key:s.key,party:s.party,observer:!!s.observer}))};
 }
 function coopStatus(h,seat,room,dirty,source=null){
   const status=source||h.status(dirty);
+  // Share immutable views only with the same party, version and parameters.
+  if(status.views){
+    if(room.cachedVersion!==room.version){room.shared=new Map();room.cachedVersion=room.version}
+    for(const id of [Ce.GLOBE_STRUCTURE,Ce.GLOBE_CLIMATE_REFERENCE,Ce.FLAGS]){
+      if(!status.views[id])continue;
+      const key=JSON.stringify([seat.key,seat.party,id,seat.subscriptions.get(id)]);
+      if(!room.shared.has(key))room.shared.set(key,status.views[id]);
+      else if(!Object.isFrozen(status.views))status.views[id]=room.shared.get(key);
+    }
+  }
   seat.seen=room.version;
   return {...status,coop:coopInfo(h.sim,seat,room)};
 }
@@ -150,7 +160,7 @@ function gcCountriesAtStart() {
     polity.constitution = eto(key, preset);
     tto({pol:polity});
     const parties = polity.parties.map(p => String(p.id));
-    if (parties.length) entries.push({key, government:polity.rulingPartyId, parties});
+    if (parties.length) entries.push({key,pop:eyn(key).pop,gdp:eyn(key).gdp, government:polity.rulingPartyId, parties});
   }
   return entries;
 }
@@ -161,7 +171,7 @@ function coopWorldView(w,room,last){
   if(w._dayJob || last===room.version)return null;
   const countries=[],index=new Map();
   for(const [key,c] of w.countries){
-    countries.push({key,name:fn(w,c),a2:c.a2||'',population:0});
+    countries.push({key,name:fn(w,c),a2:c.a2||'',gdp:Number(c.gdp)||0,population:0});
     index.set(key,countries.length);
   }
   const provinces=w.world?.provinces||[];
@@ -183,10 +193,21 @@ async function coopRequest(h,request){
   const {id,command,payload:p}=request;
   if(command==='coop.catalog' && id==='0')return gcCountriesAtStart();
   if(command==='session.boot'&&id==='0'){
-    const result=await h.boot({...p,viewSubscriptions:[]});
-    const w=h.sim,control=iA(w);
+    const {takeover,signed,...opts}=p;
+    if(takeover&&opts.savePayload){
+      opts.playerKey=opts.savePayload.meta.playerKey;opts.playerControl=null;
+    }
+    const result=await h.boot({...opts,viewSubscriptions:[]});
+    const w=h.sim;
+    if(takeover){
+      const c=w.countries.get(takeover.key);
+      if(!c||!oR(c,takeover.party))throw Error('Роль преемника отсутствует в кампании.');
+      Zha(w,takeover.key,{partyId:takeover.party});
+      c.pol.playerPartyId=takeover.party;
+    }
+    const control=iA(w);
     const seat=coopSeat(id,control.countryKey,control.partyId,p);
-    const room={players:new Map([[id,seat]]),version:1};
+    const room={players:new Map([[id,seat]]),version:1,signed:Array.isArray(signed)?signed.slice(0,64):[]};
     coopSessions.set(w,room);
     return coopAs(h,seat,()=>({...result,status:coopStatus(h,seat,room,true)}));
   }
@@ -228,6 +249,11 @@ async function coopRequest(h,request){
     return coopAs(h,seat,()=>({sessionId:h.sessionId,sessionEpoch:h.sessionEpoch,status:coopStatus(h,seat,room,true)}));
   }
   if(!seat)throw Error('Сначала выберите страну и партию.');
+  if(command==='coop.repair'){
+    for(const name of p.views)if(seat.subscriptions.has(name))seat.cache.delete(name);
+    seat.seen=-1;
+    return {ok:true};
+  }
   if(command==='coop.resume'){
     // A reply may have been lost after the host committed the request.
     // Force a complete refresh for this connection, without replaying it.
@@ -236,7 +262,8 @@ async function coopRequest(h,request){
   if(command==='session.shutdown')return {closed:true};
   if(seat.observer&&!['clock.pulse','view.snapshot','view.subscribe','coop.info'].includes(command))throw Error('Наблюдатель не управляет страной.');
   if(command==='save.snapshot'){
-    return id==='0' ? h.saveSnapshot() : gcPersonalSave(h,seat,room);
+    if(id==='0')return {...await h.saveSnapshot(),coopSigned:room.signed||[]};
+    return gcPersonalSave(h,seat,room);
   }
   if(command==='clock.advanceDays'){
     if(id!=='0')throw Error('Игровым временем управляет ведущий.');

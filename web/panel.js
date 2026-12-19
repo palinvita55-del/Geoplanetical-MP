@@ -1,12 +1,13 @@
 // Geoplanetical Coop • the window exists only in the launched game process.
 function mountCoop(adapters,version,styles){
+  const {lang,translate}=coopLabels();
   const wire=coopWire(),emit=globalThis.__gcSend;
   const root=document.createElement('div');
   root.id='geoplanetical-coop';
   document.body.appendChild(root);
   const el=root.attachShadow({mode:'open'});
   const node=(tag,text='',cls='')=>{
-    const item=document.createElement(tag);item.textContent=text;item.className=cls;return item;
+    const item=document.createElement(tag);item.textContent=['button','label','summary','h3','h2'].includes(tag)?translate(text):text;item.className=cls;return item;
   };
   const btn=(title,fn,cls='')=>{
     const item=node('button',title,cls);item.type='button';item.onclick=fn;return item;
@@ -35,26 +36,30 @@ function mountCoop(adapters,version,styles){
   header.append(group,closeButton);pane.append(header,content);
   el.append(node('style',styles),toast,offerPanel,pane,progress);
   const {button:tab,layout,connection}=mountMultiplayerButton(el,pane,()=>setVisible(!shown));
-  tab.setAttribute('aria-expanded','false');
+  tab.setAttribute('aria-expanded','false');tab.querySelector('span').textContent=translate('Мультиплеер');
   for(const name of ['keydown','keyup','keypress','wheel','pointerdown','pointerup','click','mousedown','mouseup','dblclick','contextmenu']) {
     root.addEventListener(name,event=>event.stopPropagation());
   }
   pane.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.preventDefault();setVisible(false);tab.focus()}
   });
+  const notes=[];
   const note=text=>{
+    notes.push(new Date().toLocaleTimeString()+' · '+text);if(notes.length>100)notes.shift();
     toast.textContent=text;
     toast.hidden=false;
     clearTimeout(noticeTimer);
     noticeTimer=setTimeout(()=>toast.hidden=true,5500);
   };
-  const tools={node,btn,line,send:write,announce:note,room:()=>state,shown:()=>shown,tab};
-  const selector=createCampaignSelector(()=>state,write,()=>setVisible(false),note);
+  const tools={translate,lang,node,btn,line,send:write,announce:note,room:()=>state,shown:()=>shown,tab};
+  const selector=createCampaignSelector(()=>state,write,()=>setVisible(false),note,lang);
   const chat=createRoomChat(tools);
   const windows=coopWindows({...tools,el,header,pane,offers:offerPanel,setVisible,layout});
   const login=coopLogin(tools,adapters,()=>shown&&state.mode==='off'&&!window.__geo?.getSim?.());
   const backup=coopBackups(tools);
   const viewer=worldObserver({...tools,el,selector,setVisible});
+  const map=sharedMap({...tools,el,chat,hide:()=>setVisible(false)});
+  const desk=commandDesk({...tools,el,header,content,pane,layout,chat,viewer,selector,map,notes,details:()=>info,hide:()=>setVisible(false)});
   function setVisible(value){
     shown=value;
     pane.hidden=!shown;
@@ -66,7 +71,7 @@ function mountCoop(adapters,version,styles){
     const active=state.mode!=='off';
     pane.classList.toggle('wide',active);
     kicker.textContent=active?(state.mode==='host'?'Ведущий':'Гость')+'   /   '+(state.server?.title||'Подключение'):'Geoplanetical  /  '+version;
-    heading.textContent=active?((info||viewer.active())?'Участники и чат':'Лобби'):'Мультиплеер';
+    heading.textContent=translate(active?((info||viewer.active())?'Участники и чат':'Лобби'):'Мультиплеер');
     if(!active) {
       lobby=null;
       if(shown)content.replaceChildren(window.__geo?.getSim?.()
@@ -74,6 +79,7 @@ function mountCoop(adapters,version,styles){
           : login.form(paint));
     } else if(!lobby) lobby=buildLobby({...tools,backup,content,selector,chat,close:()=>setVisible(false),details:()=>info});
     else lobby.update();
+    desk.update();
     if(shown){layout();windows.fit()}
   }
   let queue='', signature='';
@@ -92,7 +98,7 @@ function mountCoop(adapters,version,styles){
 
   function paintOffers() {
     const cards = info?.offers ?? [];
-    const key = JSON.stringify(cards);
+    const key = JSON.stringify(cards)+':'+(cards.length?info.day:'');
     if (signature === key) return;
     signature = key;
     offerPanel.hidden = cards.length === 0;
@@ -104,6 +110,19 @@ function mountCoop(adapters,version,styles){
       const terms = node('ul');
       for (const demand of card.demands) terms.append(node('li', describe(demand, card)));
       if (card.demands.length === 0) terms.append(node('li', 'Мир без дополнительных требований'));
+      if(card.note)row.append(node('p',card.note));
+      if(card.history?.length){
+         const old=card.history.at(-1),log=node('details');
+         log.append(node('summary','История переговоров · '+card.history.length));
+         for(const entry of card.history)log.append(node('p','День '+entry.day+' · '+entry.from+' → '+entry.to+' · '+entry.outcome+' · '+(entry.terms||[]).map(t=>describe(t,{provinces:t.provIds||[]})).join(', ')));
+         row.append(log);
+         if(card.counter){
+            const diff=(a,b)=>a.filter(term=>!b.some(t=>JSON.stringify(t)===JSON.stringify(term)));
+            for(const term of diff(old.terms||[],card.demands))row.append(node('small','− '+describe(term,{provinces:term.provIds||[]})));
+            for(const term of diff(card.demands,old.terms||[]))row.append(node('small','+ '+describe(term,card)));
+         }
+      }
+      if(card.until-info.day<=2)row.append(node('strong','Истекает срок предложения!'));
       row.append(terms, node('small', 'Можно ответить до дня ' + card.until + ' включительно'));
       if (card.received) {
         row.append(line(
@@ -155,7 +174,13 @@ function mountCoop(adapters,version,styles){
   function receiveRoom(packet) {
     const old=state;
     state=packet;
+    state.peaceNote=packet.mode==='off'?'':old.peaceNote;
+    state.economy=localStorage.getItem('gc.low')==='on';
+    tab.dispatchEvent(new CustomEvent('gc-layout',{detail:!!state.live}));
     connection(state);
+    for(const mark of state.board?.markers||[])map.receive(mark);
+    if(state.mode==='host'&&state.people?.some(p=>p.waiting&&!old.people?.find(o=>o.id===p.id)))note('Запрос на вход · откройте «Комната».');
+    if(state.board?.votes?.length>(old.board?.votes?.length||0))note('Нужно согласование решения · откройте «Команда».');
     const active=state.mode==='host'||state.mode==='join';
     const me=state.people?.find(p=>p.id===state.self);
     const watch=state.mode==='join'&&state.live&&me?.inGame&&me.observer;
@@ -172,7 +197,7 @@ function mountCoop(adapters,version,styles){
     if(state.back){bridge.resume();note('Соединение восстановлено.')}
     if(old.mode==='off'){login.joined();toast.hidden=true;setVisible(true)}
     else paint();
-    if(watch){starting=false;viewer.enter();return}
+    if(watch){starting=false;viewer.enter();desk.update();return}
     const go=me?.ready && me.choice && !me.observer && (!me.key||me.returning) && state.link &&
         (state.mode==='host' ? state.stage==='loading' && !state.restoring : state.stage==='live');
     if(!go)starting=false;
@@ -187,7 +212,7 @@ function mountCoop(adapters,version,styles){
     const sim=window.__geo?.getSim?.();
     if(!sim)return;
     const proof=coopSignature(sim.readView('shell'),sim.readView('player.control'));
-    write({kind:'telemetry',value:{stamp:info.stamp,day:sim.day,proof}});
+    write({kind:'telemetry',value:{stamp:info.stamp,day:sim.day,proof,parts:coopSignature.parts(id=>sim.readView(id))}});
   },1300);
   return (chunk,more)=>{
     queue+=chunk;if(more)return;
@@ -195,15 +220,19 @@ function mountCoop(adapters,version,styles){
     const packet=wire.unpack(text);
     switch(packet.kind){
       case 'game': bridge.receive(packet.msg); break;
+      case 'marker':map.receive(packet.marker);break;
+      case 'voice':chat.audio.play(packet);break;
+      case 'log':case 'receipt':case 'perf':case 'vault':desk.receive(packet);break;
       case 'world': viewer.receive(packet); break;
       case 'note': note(packet.text); break;
+      case 'steam-code':login.steam(packet.code);break;
       case 'servers':login.results(packet.items);break;
       case 'recent':login.history(packet.items);break;
-      case 'refresh':bridge.resume();note('Получаем актуальное состояние карты…');break;
+      case 'refresh':bridge.repair();note('Получаем актуальное состояние карты…');break;
       case 'metrics':
         for(const m of packet.records){
           const seat=state.people?.find(p=>p.id===m.id);
-          if(seat){seat.ping=m.ms;seat.lag=m.lag}
+          if(seat){seat.ping=m.ms;seat.lag=m.lag;seat.jitter=m.jitter;seat.lost=m.lost;seat.errors=m.errors;seat.panel=m.panel}
         }
         connection(state);if(shown)lobby?.metrics();break;
       case 'progress':
@@ -215,7 +244,7 @@ function mountCoop(adapters,version,styles){
       case 'chat': chat.append(packet.row); break;
       case 'history': chat.restore(packet.rows); break;
       case 'catalog': selector.catalog(packet.items);lobby?.refresh();break;
-      case 'offline': state.link=false;connection(state);note('Связь потеряна. Переподключение…');paint();break;
+      case 'offline': chat.audio.stop();state.link=false;connection(state);note('Связь потеряна. Переподключение…');paint();break;
       case 'room': receiveRoom(packet);break;
     }
   };

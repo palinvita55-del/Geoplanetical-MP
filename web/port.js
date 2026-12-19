@@ -20,7 +20,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
 
     function forward(link, command, payload, original = null) {
         const requestId = ++sequence;
-        link.calls.set(requestId, {command, original});
+        link.calls.set(requestId, {command, original,at:Date.now(),method:payload?.methodId,note:payload?.note});
         output({kind: 'game', msg: {command, requestId, payload}});
     }
 
@@ -56,7 +56,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
             }
             args = {...args, dtSeconds: guest ? 0 : Math.min(link.elapsed, 0.25)};
             link.elapsed = 0;
-            link.nextSync = now + (guest ? (link.last.speedIdx===0 ? 520 : 280) : 85);
+            link.nextSync = now + (guest ? (document.hidden||state.economy ? 1050 : link.last.speedIdx===0 ? 520 : 280) : 85);
         }
 
         if (guest && command === 'session.boot' && args.savePayload) {
@@ -67,6 +67,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
         }
         if (command === 'save.snapshot') args = {};
         if (command === 'domain.call' && args.methodId === 'proposePeace') {
+            if(state.peaceNote)args={...args,note:state.peaceNote};
             const other = String(args.args?.[0]);
             if (link.revision?.country === other) {
                 args = {...args, replyTo: link.revision.id};
@@ -138,11 +139,25 @@ function connectGamePort({room, output, display, notice, onResult}) {
         } else {
             link.port.postMessage({...message, requestId: ticket.original});
         }
+        if(ticket.method==='proposePeace'&&ticket.note===room().peaceNote&&body?.result?.pending)room().peaceNote='';
         if (body?.result) onResult(ticket.command, body.result);
     }
 
     return {
         receive,
+        repair(){
+            if(!current)return;
+            // Do not resend writes. Unblock native promises that lost a reply.
+            for(const [id,ticket] of current.calls){
+                if(Date.now()-ticket.at<15000||ticket.command==='save.snapshot'||ticket.command==='session.boot')continue;
+                current.calls.delete(id);
+                if(ticket.original!=null){
+                    if(ticket.command==='clock.pulse'&&current.last)deliver(current,ticket.original,current.last);
+                    else deliver(current,ticket.original,null,'Ответ потерян. Проверьте результат команды.');
+                }
+            }
+            current.deciding=false;current.nextSync=0;
+        },
         listen(enable) {
             if (listening === enable) return;
             listening = enable;

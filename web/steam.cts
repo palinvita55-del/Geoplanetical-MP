@@ -81,18 +81,49 @@ function steamLink(api:any,notify:(s:string)=>void){
 }
 function managedRoom(game:string,transport:any,deliver:any,loader=nativeApi,options:any={}){
   const profile=options.profile||require('./profile.cts').profile();
-  let link:any=null,api:any=null,whitelist:string[]=[];
+  let link:any=null,api:any=null,whitelist:string[]=[],invites:any=null,steamLobby:any=null,roomCode='',listening=false;
   const base=createRoom(game,transport,(packet:any)=>{
     if(packet.kind==='room'&&packet.mode==='off')reset();
+    if(packet.kind==='room'&&packet.mode==='host')roomCode=packet.invite?.combined||'';
     deliver(packet);
   },{...options,profile});
   const note=(text:string)=>deliver({kind:'note',text});
-  function reset(){link?.stop();link=null;whitelist=[]}
+  function reset(){link?.stop();link=null;whitelist=[];invites?.disconnect();invites=null;steamLobby?.leave();steamLobby=null;roomCode='';listening=false}
   function use(){
     try{if(!api)api=loader(game);if(!link)link=steamLink(api,note);return link}
     catch(e:any){throw Error('Откройте Steam и войдите в аккаунт с игрой. '+e.message)}
   }
+  async function inviteData(id:any){
+    try{
+       const row=await api.matchmaking.joinLobby(BigInt(id));
+       if(!listening){row.leave();return}
+       const code=row.getData('gc');
+       row.leave();
+       const parsed=require('./directory.cts').parseInvite(code||'');
+       if(!parsed||!parsed.address.startsWith('steam:'))throw Error();
+       deliver({kind:'steam-code',code});
+    }catch{note('Не удалось получить приглашение Steam. Попросите код комнаты.')}
+  }
   async function route(m:any){
+    if(m.kind==='steam-listen'){
+       use();listening=true;
+       if(!invites)invites=api.callback.register(api.callback.SteamCallback.GameLobbyJoinRequested,(e:any)=>{
+          if(listening)void inviteData(e.lobbySteamId||e.lobbyId||e.lobby||e.steamIdLobby);
+       });
+       const i=process.argv.indexOf('+connect_lobby');
+       if(i>=0&&/^\d+$/.test(process.argv[i+1]))await inviteData(process.argv[i+1]);
+       else note('Ожидаем приглашение Steam. После получения проверьте адрес и нажмите «Подключиться».');
+       return;
+    }
+    if(m.kind==='steam-invite'){
+       if(!link||!whitelist.length||!roomCode)return note('Создайте комнату Steam P2P.');
+       try{
+           if(!steamLobby)steamLobby=await api.matchmaking.createLobby(api.matchmaking.LobbyType.Private,8);
+           steamLobby.setData('gc',roomCode);
+           steamLobby.openInviteDialog();
+       }catch{note('Оверлей Steam недоступен. Скопируйте приглашение вручную.')}
+       return;
+    }
     if(m.kind==='join'){
       const input=String(m.address||'').trim();
       if(input.startsWith('GC5-')){

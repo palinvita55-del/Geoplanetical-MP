@@ -42,6 +42,127 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  const say=(text:string)=>deliver({kind:'note',text});
  let lobby=createLobby(seats);
  const profile=options.profile||profiles.profile();
+  const dispatch=(s:any,packet:any)=>{if(s?.id==='0')deliver(packet);else if(s?.online&&s.conn)send(s.conn,packet)};
+ const makeBoard=()=>require('./council.cts').council(seats,dispatch);
+ let board=makeBoard(),speed=0,restoreSpeed=0,incomingBackup:any,loadingId='',lastCopy=-1,standbyReady=false;
+ const vault=profile.folder?require('./vault.cts').vault(profile.folder):null;
+ let saving:any=null,protectedRevision='',tx=0,rx=0,lastCpu=process.cpuUsage(),lastTime=Date.now();
+ const worldFrames:any[]=[];
+ const vaultList=()=>deliver({kind:'vault',rows:vault?.list()||[],selected:loadingId});
+ function localBackup(m:any){
+    if(!vault)return say('Недоступно хранилище профиля.');
+    try{
+       if(m.action==='pin')vault.pin(m.id,!!m.value);
+       if(m.action==='archive')say('Архив записан · '+vault.archive(m.id));
+       if(m.action==='verify'){vault.load(m.id);say('Проверено содержимое восьми частей сохранения.')}
+       if(m.action==='select'&&mode==='host'&&!live&&lobby.phase()==='waiting'){
+          if(m.id){
+              const value=vault.read(m.id);
+              vault.load(m.id);
+              archived=value.players;
+              for(const p of seats.values())assignPrevious(p);
+          }else archived=[];
+          loadingId=m.id||'';publish();
+       }
+       if(m.action==='copy'&&mode==='host'&&live)void checkpoint('Ручная копия').catch((e:any)=>say(e.message));
+       if(m.action==='trust'&&mode==='join'&&link){
+           standbyReady=!!m.value;
+           if(!standbyReady){incomingBackup?.abort();incomingBackup=null}
+           send('host',{kind:'trust',value:standbyReady});
+       }
+       if(m.action==='transfer'&&mode==='host'&&live){
+           const peer=seats.get(m.id);
+           if(!peer?.trusted||!peer.online||!peer.key)return say('Сначала игрок должен разрешить приём резервных копий.');
+           if(peer.replica)return say('Дождитесь подтверждения предыдущей передачи.');
+           board.rules.standby=peer.id;
+           if(m.handoff)void host.send('0','clock.setSpeed',{speedIdx:0,manual:true});
+           publish();
+           void checkpoint(m.handoff?'Передача ведущего':'Резервный ведущий',!!m.handoff).catch((e:any)=>say(e.message));
+       }
+       if(m.action==='untrust'&&mode==='host'){
+          for(const s of seats.values())s.replica=null;
+          board.rules.standby='';publish();
+       }
+       vaultList();
+    }catch(e:any){say(e.message)}
+ }
+ function saveRecord(snapshot:any,title:string,handoff=false){
+    const rows=board.rows();
+    profile.save(snapshot.meta,rows);
+    if(!vault)return;
+    const users=profile.restore(snapshot.meta);
+    const id=vault.capture(snapshot,users,title,{...board.rules,standby:'',reservations:[],signed:snapshot.coopSigned||[]},
+       board.history(seats.get('0'),lobby).filter((r:any)=>!r.channel));
+    lastCopy=snapshot.meta.inGameDay;
+    vaultList();
+    const peer=seats.get(board.rules.standby);
+    if(peer?.trusted&&peer.online&&peer.key&&!peer.replica){
+       const manifest=vault.read(id);
+       peer.replica={id,manifest,handoff,at:now()};
+       dispatch(peer,{kind:'standby',id,manifest,handoff});
+    }
+    return id;
+ }
+ async function checkpoint(title:string,handoff=false){
+    if(!vault||!host||!live)return;
+    if(saving){await saving;if(!handoff)return}
+    const instance=host;
+    const job=instance.send('0','save.snapshot',{}).then((r:any)=>{
+       if(instance!==host||!live||!r.ok)throw Error('Не удалось создать контрольную точку.');
+       saveRecord(r.payload,title,handoff);
+       say(title+' · день '+r.payload.meta.inGameDay);
+    });
+    saving=job;
+    try{await job}finally{if(saving===job)saving=null}
+ }
+ function replicate(s:any,msg:any){
+    const copy=s.replica;
+    if(!vault||!s.trusted||!copy||copy.id!==msg.id||s.id!==board.rules.standby)return;
+    if(msg.done===copy.id){
+       s.replica=null;s.confirmed=copy.manifest.meta.inGameDay;
+       if(copy.handoff){
+           broadcast({kind:'note',text:'Копия подтверждена. Новый ведущий «'+s.name+'» может открыть комнату с контрольной точки дня '+s.confirmed+'.'});
+           dispatch(s,{kind:'note',text:'Вернитесь в меню, создайте комнату и выберите переданную копию в «Архиве». Передайте друзьям новое приглашение.'});
+       }else say('Резервный ведущий подтвердил день '+s.confirmed);
+       publish();return;
+    }
+    if(copy.busy)return;
+    const {index,offset}=msg;
+    copy.busy=true;
+    const pace=board.rules.bandwidth||4096;
+    setTimeout(()=>{
+       if(s.replica!==copy||!s.trusted||!s.online||board.rules.standby!==s.id)return;
+       try{
+           const data=vault.block(copy.manifest,index,offset);
+           copy.at=now();copy.busy=false;
+           dispatch(s,{kind:'replica',id:copy.id,index,offset,data});
+       }catch{s.replica=null;say('Не удалось передать резервную копию.')}
+    },Math.ceil(192000/pace)).unref();
+ }
+ function standby(msg:any){
+    if(!standbyReady||!vault)return;
+    try{
+       if(msg.kind==='standby'){
+          if(crypto.hash('sha256',JSON.stringify(msg.manifest))!==msg.id)throw Error();
+          incomingBackup?.abort();incomingBackup=vault.receive(msg.manifest);
+          incomingBackup.id=msg.id;
+       }
+       if(incomingBackup?.id!==msg.id)return;
+       const next=msg.kind==='standby'?incomingBackup.next():incomingBackup.push(msg);
+       send('host',{kind:'replicate',id:msg.id,...next});
+       if(next.done){incomingBackup=null;vaultList();say('Контрольная точка проверена и записана.')}
+    }catch{incomingBackup?.abort();incomingBackup=null;say('Ошибка проверки резервной копии. Предыдущие копии сохранены.')}
+ }
+ function perf(){
+    const t=now(),u=process.cpuUsage(),ram=process.memoryUsage();
+    const info={kind:'perf',rss:ram.rss,heap:ram.heapUsed,buffers:ram.arrayBuffers,
+       cpu:Math.round((u.user+u.system-lastCpu.user-lastCpu.system)/Math.max(1,t-lastTime)/10),
+       tx:Math.round(tx*1000/(t-lastTime)),rx:Math.round(rx*1000/(t-lastTime)),restoreSpeed};
+    tx=rx=0;lastTime=t;lastCpu=u;
+    if(host?.memory)void host.memory().then((mem:any)=>deliver({...info,simulation:mem.used_heap_size})).catch(()=>{});
+    else deliver(info);
+ }
+
  const mods=directory.signature(options.mods||[]);
  let server:any=null,publicAddress='',seed='',advertiser:any,scanner:any,day=0;
  let resumedCold=false,report:any=null,archived:any[]=[],lastPause=-Infinity;
@@ -52,8 +173,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  }
  function assignPrevious(seat:any){
     if(seat.id==='0'||seat.key||seat.observer||seat.choice?.observer)return;
-    const saved=archived.find(s=>!s.host&&s.identity===seat.identity);
-    if(!saved)return;
+    const saved=archived.find(s=>s.identity===seat.identity);
+    if(!saved||board.check(seat,saved))return;
     const different=seat.choice?.key!==saved.key||seat.choice?.party!==saved.party||
         !!seat.choice?.observer!==!!saved.observer;
     if(different && !lobby.choose(seat,saved.key,saved.party,!!saved.observer)){
@@ -64,14 +185,15 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  function updateProgress(value:number,label:string){
     deliver({kind:'progress',value,label});
  }
- function refresh(seat:any){
+ function refresh(seat:any,views:string[]=[]){
     if(!host||!live||!seat?.key||!seat.online||seat.refreshing)return;
     seat.refreshing=true;
     const instance=host;
-    void instance.send(seat.id,'coop.resume',{}).then((r:any)=>{
+    void instance.send(seat.id,views.length?'coop.repair':'coop.resume',{views}).then((r:any)=>{
        if(instance!==host||!r.ok)return;
        const ack=seat.ack,behind=seat.behind;
-       sync.resetView(seat);seat.ack=ack;seat.behind=behind;
+       if(views.length){for(const id of views)seat.hashes.delete(id);seat.misses=0}
+       else sync.resetView(seat);seat.ack=ack;seat.behind=behind;
        if(seat.conn)send(seat.conn,{kind:'refresh'});
     }).catch(()=>{}).finally(()=>{seat.refreshing=false});
  }
@@ -84,47 +206,75 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  function inspect(seat:any,sample:any){
     const state=sync.check(seat,sample,day);
     if(state.lag!=null)seat.lag=state.lag;
-    if(state.repair)refresh(seat);
+    if(state.repair){
+       if(profile.folder)require('./maintenance.cts').report('sync','day '+day+' · '+(seat.errors||[]).join(', ')+' · lag '+seat.lag);
+       refresh(seat,state.views);
+    }
+    if(board.rules.slow&&state.lag>=3&&speed>1&&!restoreSpeed){
+       restoreSpeed=speed;
+       void host.send('0','clock.setSpeed',{speedIdx:1,manual:true}).catch(()=>{});
+       say('Скорость снижена до первой. Вернуть её можно в разделе «Связь».');
+    }
     if(state.critical)pauseFor(seat);
  }
  function probe(){
+    if(mode!=='off')perf();
     if(mode!=='host')return;
     const records:any[]=[];
     for(const seat of seats.values()){
-       if(!seat.conn||!seat.online)continue;
+       if(seat.replica&&now()-seat.replica.at>90000){seat.replica=null;say('Истекло время передачи контрольной точки.')}
+       if(!seat.conn||!seat.online){
+          if(!seat.online&&seat.left&&now()-seat.left>300000)release(seat);
+          continue;
+       }
        if(live&&seat.key&&seat.lastAck&&now()-seat.lastAck>16000&&day>(seat.ack??seat.joinDay??day)){
           pauseFor(seat);refresh(seat);
        }
        if(!seat.probe||now()-seat.probe>11000){
           seat.probe=now();send(seat.conn,{kind:'probe',at:seat.probe,day});
        }
-       records.push({id:seat.id,ms:seat.ping,lag:seat.lag||0});
+       records.push({id:seat.id,ms:seat.ping,lag:seat.lag||0,jitter:seat.jitter||0,lost:seat.lost||0});
     }
-    if(records.length)broadcast({kind:'metrics',records,day});
+    if(records.length){
+       deliver({kind:'metrics',records:records.map(r=>({...r,errors:seats.get(r.id)?.errors,panel:seats.get(r.id)?.panel})),day});
+       for(const s of seats.values())if(s.conn&&s.online&&!s.waiting)send(s.conn,{kind:'metrics',records,day:s.observer&&board.rules.delay?undefined:day});
+    }
+    const standby=seats.get(board.rules.standby);
+    if(vault&&live&&standby?.trusted&&standby.online&&!standby.replica&&!saving&&day-lastCopy>=board.rules.period){
+        lastCopy=day;void checkpoint('Фоновая копия').catch((e:any)=>say(e.message));
+    }
  }
  function broadcast(packet:any) {
     deliver(packet);
-    for(const seat of seats.values()) if(seat.conn && seat.online) send(seat.conn,packet);
+    for(const seat of seats.values()) if(seat.conn && seat.online&&!seat.waiting) send(seat.conn,packet);
  }
  // Observers have lobby seats only. One read per update serves all of them.
  async function sendWorld(){
    if(mode!=='host'||!host||!live||worldBusy)return;
    const viewers=[...seats.values()].filter(s=>s.online&&s.observer&&s.conn);
-   if(!viewers.length)return;
+   if(!viewers.length){worldFrames.length=0;return}
    const instance=host,round=lobby.snapshot().round;
-   const version=viewers.every(s=>s.worldVersion===viewers[0].worldVersion)?viewers[0].worldVersion:null;
+   const delay=board.rules.delay*1000;
+   const version=worldFrames.at(-1)?.view.version;
+   const flush=()=>{
+      const frame=worldFrames.findLast(f=>f.at<=now()-delay&&f.round===round);
+      if(!frame)return;
+      for(const s of viewers){
+         if(!s.online||!s.observer||seats.get(s.id)!==s||s.worldVersion===frame.view.version)continue;
+         send(s.conn,{kind:'world',round,view:frame.view});s.worldVersion=frame.view.version;
+      }
+   };
    worldBusy=true;
    try{
      const result=await instance.send('0','coop.world',{version});
      if(!live||host!==instance||round!==lobby.snapshot().round)return;
      if(!result.ok)throw Error(result.error?.message);
-     if(!result.payload)return;
-     const body=wire.pack({kind:'world',round,view:result.payload});
-     for(const s of viewers){
-        if(!s.online||!s.observer||seats.get(s.id)!==s||s.worldVersion===result.payload.version)continue;
-        transport({cmd:'send',id:s.conn,body});
-        s.worldVersion=result.payload.version;
+     if(result.payload){
+        worldFrames.push({at:now(),view:result.payload,round});
+        while(worldFrames.length>2&&worldFrames[1].at<now()-Math.max(delay,10000))worldFrames.shift();
+        if(worldFrames.length>380)worldFrames.shift();
      }
+     flush();
    }catch(error:any){
      if(instance===host&&live)console.error('Observer world',String(error.message).slice(0,160));
    }finally{worldBusy=false}
@@ -132,9 +282,9 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  function publish(){
    if(mode==='host'&&live)lobby.enterObservers();
    const summary = {...lobby.snapshot(),server,previous:roster()};
-   deliver({kind:'room',mode,name,live,invite,link,self:session,...summary});
+   deliver({kind:'room',mode,name,live,invite,link,self:session,...summary,board:mode==='host'?board.state(seats.get('0')):undefined});
    if(mode==='host') for(const s of seats.values()) {
-      if(s.conn && s.online)send(s.conn,{kind:'people',live,...summary});
+      if(s.conn && s.online)send(s.conn,{kind:'people',live,...(s.waiting?{people:summary.people.filter((p:any)=>p.id===s.id),server}:summary),board:board.state(s)});
    }
    if(live)void sendWorld();
  }
@@ -142,28 +292,48 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     if(!s?.online)return;
     const warn=(text:string)=>s.conn?send(s.conn,{kind:'note',text}):say(text);
     let issue;
+    if(s.waiting)return warn('Ожидайте допуска ведущего.');
+    if(s.conn){
+       s.actions=(s.actions||[]).filter((t:number)=>now()-t<1000);
+       if(s.actions.length>=34)return;
+       s.actions.push(now());
+    }
     switch(msg.action) {
+      case 'voice':case 'marker':board.transmit(s,msg);return;
       case 'chat': {
-        const {row,error}=lobby.message(s,msg.text);
-        if(error)return warn(error);
-        broadcast({kind:'chat',row});
-        return;
+          const error=board.chat(s,msg,lobby);
+          if(error)warn(error);
+          return;
       }
-      case 'pick': issue=lobby.choose(s,msg.key,msg.party,msg.observer===true);break;
-      case 'ready': issue=lobby.mark(s,msg.value,msg.choice);break;
-      case 'start': issue=lobby.launch(s);break;
+      case 'log':dispatch(s,{kind:'log',rows:board.log(s)});return;
+      case 'speed':
+         if(s.id==='0'&&live&&restoreSpeed&&![...seats.values()].some(p=>p.key&&(!p.online||p.lag>=3))){
+            void host.send('0','clock.setSpeed',{speedIdx:restoreSpeed,manual:true});restoreSpeed=0;
+         }else warn('Дождитесь восстановления связи всех игроков.');
+         return;
+      case 'pick': {
+          issue=board.check(s,msg);
+          if(!issue){
+             const old=s.choice;
+             issue=lobby.choose(s,msg.key,msg.party,msg.observer===true);
+             if(!issue&&(old?.key!==s.choice?.key||old?.party!==s.choice?.party))delete s.rights;
+          }
+          break;
+      }
+      case 'ready': issue=(msg.value&&board.check(s,s.choice||{}))||lobby.mark(s,msg.value,msg.choice);break;
+      case 'start': issue=[...seats.values()].map(p=>board.check(p,p.choice||{})).find(Boolean)||lobby.launch(s);break;
       case 'unwatch':
         if(!s.observer)return;
         lobby.leaveMap(s);s.worldVersion=null;break;
       case 'failed':
         if(s.key || s.observer || s.booting)return;
         lobby.cancel(s);break;
-      default:return;
+      default:issue=board.action(s,msg,lobby);
     }
-    if(issue)return warn(issue);
+    if(issue){warn(issue);if(['pick','ready'].includes(msg.action))publish();return}
     publish();
  }
- function send(id:string,msg:any){transport({cmd:'send',id,body:wire.pack(msg)})}
+ function send(id:string,msg:any){const body=wire.pack(msg);tx+=Buffer.byteLength(body);transport({cmd:'send',id,body})}
  function stopTransfer(seat:any){
     seat.stream?.stop();
     seat.stream=null;seat.captureId=0;
@@ -227,6 +397,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      if (stillHere()) reply(seat.id, {...answer, requestId});
    };
    const reject = (text:string) => respond(rejected(requestId, text));
+   if(seat.waiting)return reject('Ведущий ещё не подтвердил вход.');
    if (!engine) return reject(refusal.loading);
    if (!owner) {
      if (requestId <= seat.last) return reject('Команда уже обработана.');
@@ -265,7 +436,15 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          return reject(problem);
       }
       if(owner){
-         archived=profile.restore(payload.savePayload?.meta);
+         if(loadingId&&!payload.savePayload){
+            try{
+                const checkpoint=vault.read(loadingId);
+                payload={...payload,savePayload:vault.load(loadingId),takeover:seat.choice,signed:checkpoint.settings?.signed};
+                archived=checkpoint.players;
+                board.action(seat,{action:'rules',value:checkpoint.settings},lobby);
+            }catch(e:any){lobby.cancel(seat);publish();return reject(e.message)}
+         }else archived=profile.restore(payload.savePayload?.meta);
+         lastCopy=0;protectedRevision='';worldFrames.length=0;
          day=0;lastPause=-Infinity;
          if(payload.savePayload)publish();
       }
@@ -276,11 +455,23 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
       seat.captureId=requestId;
       payload={};
    }
+   const mutation=command==='domain.call'||command==='coop.answer';
+   const method=command==='domain.call'?payload.methodId:command;
+   const permit=mutation?board.begin(seat,command,payload):null;
+   if(permit?.error){
+       if(permit.voting)publish();
+       board.result(seat,method,requestId,day,false,permit.error);
+       return reject(permit.error);
+   }
+   if(command==='view.subscribe'&&typeof payload.viewId==='string'&&seat.panel!==payload.viewId){
+       seat.panel=payload.active===false?'':payload.viewId.slice(0,68);
+   }
    seat.busy++;
+   let success=false;
    try {
       if (command === 'session.shutdown') {
          if (owner) {
-            live=false;archived=[];
+            live=false;archived=[];worldFrames.length=0;loadingId='';
             for(const player of seats.values()){stopTransfer(player);player.worldVersion=null}
          }else {
             stopTransfer(seat);
@@ -291,16 +482,43 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          return;
       }
 
+      if(board.rules.protect&&live&&vault){
+         if(command==='coop.answer'&&payload.decision==='accept'||method==='acceptEnemyTerms'||method==='proposePeace'){
+            const stamp=day+'|'+(seat.revision||0);
+            if(stamp!==protectedRevision){
+               await checkpoint('Перед переговорами');
+               protectedRevision=stamp;
+            }
+         }
+         else if(!owner&&command==='session.boot'&&!seat.reopen&&seat.choice&&!seat.joinedOnce)await checkpoint('Перед входом игрока');
+         if(!stillHere()||!live)return;
+      }
       const op=command==='session.boot'&&seat.reopen?'coop.reopen':command;
       const response = await engine.send(seat.id, op, payload ?? {});
+      success=!!response.ok&&response.payload?.result!==false&&response.payload?.result?.ok!==false;
+      if(mutation&&stillHere()){
+         board.result(seat,method,requestId,day,success,response.payload?.result?.reasonId||response.payload?.result?.reason||response.error?.message,response.commitRevision);
+         if(permit&&board.state(seat).policy)publish();
+      }
       if(response.ok && stillHere()){
          const status=['clock.pulse','clock.setSpeed'].includes(command)?response.payload:response.payload?.status;
          if(status?.coop){
             day=Math.max(day,status.day);
+            seat.revision=status.coop.version;
+            if(owner&&Number.isInteger(status.speedIdx))speed=status.speedIdx;
             if(!owner)sync.filterViews(seat,status,command!=='clock.pulse');
          }
-         if(!owner && command==='view.subscribe')seat.hashes?.delete(payload.viewId);
-         if(owner && command==='save.snapshot')profile.save(response.payload.meta,[...seats.values()]);
+         if(!owner && command==='view.subscribe'){
+            seat.hashes?.delete(payload.viewId);
+            if(payload.active===false){
+               seat.sample?.delete(payload.viewId);
+               seat.parts=require('./state.js').parts((id:string)=>seat.sample?.get(id));
+            }else if(response.payload?.snapshot&&/^(military|diplomacy)\./.test(payload.viewId)){
+               seat.sample?.set(payload.viewId,response.payload.snapshot);
+               seat.parts=require('./state.js').parts((id:string)=>seat.sample?.get(id));
+            }
+         }
+         if(owner && command==='save.snapshot')try{saveRecord(response.payload,'Сохранение ведущего')}catch(e:any){say(e.message)}
       }
       if(exporting && response.ok){
          if(!stillHere() || seat.captureId!==requestId)return;
@@ -310,7 +528,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
                if(seat.stream!==stream)return;
                stopTransfer(seat);
                if(seat.online)reply(seat.id,rejected(requestId,'Истекло время передачи личной копии.'));
-            });
+            },board.rules.bandwidth);
          seat.stream=stream;
          if(seat.online)stream.fill();else stream.pause();
          return;
@@ -319,9 +537,9 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
       if (command === 'session.boot' && stillHere()) {
          if (response.ok) {
             lobby.joined(seat,response.payload.status.coop);
-            seat.joinDay=day;seat.lastAck=now();seat.ack=day;
+            seat.joinedOnce=true;board.restore(seat,archived.find(r=>r.identity===seat.identity));seat.joinDay=day;seat.lastAck=now();seat.ack=day;
             if(owner){
-              live=true;
+              live=true;loadingId='';
               for(const p of seats.values())assignPrevious(p);
             }
          } else lobby.cancel(seat);
@@ -333,6 +551,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
       reject(error.message);
    } finally {
       if(exporting&&seat.captureId===requestId)seat.captureId=0;
+      permit?.finish?.(success);
       seat.busy--;
    }
  }
@@ -378,6 +597,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     const timer=setTimeout(()=>{if(![...seats.values()].some(p=>p.conn===id))transport({cmd:'drop',id})},12000);timer.unref();
  }
  function incoming(id:string,body:string){
+   rx+=Buffer.byteLength(body);
    if(mode==='host'){
      // Guests send plain JSON only. Binary payloads are reserved for game views from the host.
      const msg=JSON.parse(body);
@@ -390,9 +610,10 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
        if(!profiles.valid(msg.identity))return deny('Неверный профиль игрока.');
        let s=msg.ticket&&[...seats.values()].find(p=>p.ticket===msg.ticket&&p.identity===msg.identity&&p.id!=='0');
        if(msg.ticket&&!s)return deny('Место освобождено. Подключитесь ещё раз для выбора новой роли.');
+       if(!s&&live&&board.rules.closed)return deny('После старта вход в эту комнату закрыт.');
        if(!s&&seats.size>=server.limit)return deny('В сессии нет свободных мест.');
        if(!s){
-          s={id:fresh(),ticket:fresh(),identity:msg.identity,name:nameOf(msg.name),last:0,busy:0};
+          s={waiting:board.rules.approval,id:fresh(),ticket:fresh(),identity:msg.identity,name:nameOf(msg.name),last:0,busy:0};
           seats.set(s.id,s);
        }
        if(s.conn)transport({cmd:'drop',id:s.conn});
@@ -406,7 +627,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
        const pendingCopy=s.stream?.requestId||s.captureId;
        const canContinue=!!(pendingCopy&&!msg.cold&&msg.transfer?.requestId===pendingCopy);
        send(id,{kind:'welcome',ticket:s.ticket,session:s.id,live,server,seq:s.last,canContinue,
-           items:lobby.available(),history:lobby.history()});
+           items:lobby.available(),history:s.waiting?[]:board.history(s,lobby)});
        if(!canContinue)stopTransfer(s);
        else if(s.stream&&!s.stream.resume(msg.transfer.index)){
            stopTransfer(s);send(id,{kind:'game',msg:rejected(msg.transfer.requestId,'Не удалось продолжить передачу. Сохранитесь заново.')});
@@ -415,6 +636,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      }
      const s=[...seats.values()].find(p=>p.conn===id&&p.online);
      if(!s)return;
+     if(msg.kind==='trust'&&s.key&&vault){s.trusted=msg.value===true;if(!s.trusted){s.replica=null;if(board.rules.standby===s.id)board.rules.standby=''}publish();return}
+     if(msg.kind==='replicate'){replicate(s,msg);return}
      if(msg.kind==='save-ack'||msg.kind==='save-cancel'){
         if(msg.kind==='save-cancel' && s.captureId===msg.requestId)s.captureId=0;
         if(s.stream && s.stream.requestId===msg.requestId &&
@@ -422,7 +645,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
         return;
      }
      if(msg.kind==='probe-ack'&&s.probe===msg.at){
-        s.ping=Math.min(99999,Math.max(1,now()-s.probe));s.probe=0;
+        const prev=s.ping;s.ping=Math.min(99999,Math.max(1,now()-s.probe));s.probe=0;if(prev)s.jitter=Math.round(.8*(s.jitter||0)+.2*Math.abs(s.ping-prev));
         if(live)inspect(s,msg.report);
         return;
      }
@@ -449,7 +672,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
    if(msg.kind==='probe'&&link){
       send('host',{kind:'probe-ack',at:msg.at,report:report&&now()-report.time<4500?report.value:null});return;
    }
-   if(link&&['metrics','refresh'].includes(msg.kind)){deliver(msg);return}
+   if(link&&['standby','replica'].includes(msg.kind)){standby(msg);return}
+   if(link&&['metrics','refresh','receipt','voice','marker','log'].includes(msg.kind)){deliver(msg);return}
    if(msg.kind==='welcome'){
       const back=!!ticket&&!resumedCold;
       session=msg.session;ticket=msg.ticket;server=msg.server;
@@ -466,7 +690,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
       profile.role(publicAddress,me);server=msg.server;
       if(!msg.live||!localCountry)abortGuestSave('Кампания завершена.');
       live=!!msg.live;deliver({kind:'room',mode,live,name,link,self:session,stage:msg.stage,server,previous:msg.previous,
-          round:msg.round,people:msg.people,canStart:msg.canStart});
+          round:msg.round,board:msg.board,people:msg.people,canStart:msg.canStart});
    }else if(msg.kind==='world'&&link&&watching){
       deliver(msg);
    }else if(link && ['catalog','chat','note'].includes(msg.kind)){
@@ -489,7 +713,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  }
  function release(s:any){
    stopTransfer(s);
-   seats.delete(s.id);
+   board.forget(s);seats.delete(s.id);
    if(s.conn)transport({cmd:'drop',id:s.conn});
    if(host&&live&&s.key)void host.send(s.id,'coop.release',{}).catch(()=>{});
    publish();
@@ -501,10 +725,13 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     for (const seat of seats.values())stopTransfer(seat);
     receiving?.stop();receiving=null;localCountry='';watching=false;
     transport({cmd:'reset'});
-    host?.stop();host=null;seats.clear();pending.clear();lobby=createLobby(seats);
+    incomingBackup?.abort();incomingBackup=null;standbyReady=false;loadingId='';lastCopy=-1;saving=null;worldFrames.length=0;speed=restoreSpeed=0;host?.stop();host=null;seats.clear();board=makeBoard();pending.clear();lobby=createLobby(seats);
     mode='off';session='';ticket='';link=false;live=false;invite=null;attempts=0;publish();
  }
  function input(m:any){
+    if(m.kind==='vault')return localBackup(m);
+    if(m.kind==='favorite'){profile.favorite(m.address);deliver({kind:'recent',items:profile.history()});return}
+    if(m.kind==='recover'&&mode==='join'){transport({cmd:'drop',id:'host'});return}
     if(m.kind==='lobby'){
       if(mode==='host')lobbyAction(seats.get('0'),m);
       else if(mode==='join'&&link)send('host',m);
@@ -517,10 +744,13 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
       if(scanner)return;
       scanner=directory.discover((items:any[])=>{
          scanner=null;
-         if(mode==='off')deliver({kind:'servers',items:items.map(i=>({...i,compatible:i.protocol===PROTOCOL&&i.mods===mods}))});
+         if(mode==='off'){
+            const list=items.map(i=>({...i,compatible:i.protocol===PROTOCOL&&i.mods===mods}));
+            profile.refresh(list);deliver({kind:'recent',items:profile.history()});deliver({kind:'servers',items:list});
+         }
       },options.scanInterface);
     }else if(m.kind==='history-clear'&&mode==='off'){
-      profile.clear();deliver({kind:'recent',items:[]});
+      profile.clear();deliver({kind:'recent',items:profile.history()});
     }else if(m.kind==='telemetry' && mode==='join'){
       report={value:m.value,time:now()};
     }else if(m.kind==='resync'&&link&&live){
@@ -568,15 +798,16 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
       seats.set('0',{id:'0',name,online:true,busy:0,last:0,identity:profile.identity});
       publish();init();
    }else if(e.ev==='error'){
+     if(profile.folder)require('./maintenance.cts').report('network',e.message);
      if(mode==='join'&&ticket&&!resumedCold){disconnected();return}
      if(mode==='opening'||mode==='join')reset();
-     say(/код|версия/.test(e.message)?'Проверьте код приглашения, пароль и версии мода.':e.message);
+     say(/10048|already in use|занят|использован/i.test(e.message)?'Адрес или порт 41941 уже занят. Закройте другую комнату или смените адаптер.':/код|версия/.test(e.message)?'Проверьте код приглашения, пароль и версии мода.':e.message);
    }else if(e.ev==='open')connected(e.id);
    else if(e.ev==='close'){
       if(mode==='join'&&e.id==='host')disconnected();
       if(mode==='host'){
          const s=[...seats.values()].find(p=>p.conn===e.id);
-         if(s){s.stream?.pause();s.online=false;s.conn=null;
+         if(s){s.stream?.pause();s.replica=null;s.online=false;s.conn=null;s.left=now();s.lost=(s.lost||0)+1;sync.resetView(s);
            if(!s.key&&!s.observer){s.ready=false;s.booting=false}
            publish();
            if(live&&s.key&&!s.observer)void host.send('0','clock.setSpeed',{speedIdx:0,manual:true}).catch(()=>{});

@@ -37,6 +37,7 @@ pub fn parse(input: &str) -> Result<[u8; 16]> {
 pub struct Cipher {
     key: LessSafeKey,
     seq: u64,
+    congested: bool,
 }
 impl Cipher {
     fn take(&mut self) -> Result<Nonce> {
@@ -49,8 +50,15 @@ impl Cipher {
         if p.len() > MAX {
             return Err(io::Error::other("Слишком большой пакет"));
         }
-        let mut data = if p.len() >= 1024 {
-            let mut z = ZlibEncoder::new(vec![1], Compression::fast());
+        let mut data = if p.len() >= (if self.congested { 512 } else { 2048 }) {
+            let mut z = ZlibEncoder::new(
+                vec![1],
+                if self.congested {
+                    Compression::new(4)
+                } else {
+                    Compression::fast()
+                },
+            );
             z.write_all(p)?;
             z.finish()?
         } else {
@@ -62,8 +70,13 @@ impl Cipher {
         self.key
             .seal_in_place_append_tag(nonce, Aad::empty(), &mut data)
             .map_err(|_| invalid())?;
+        let start = std::time::Instant::now();
         s.write_all(&(data.len() as u32).to_be_bytes())?;
-        s.write_all(&data)
+        s.write_all(&data)?;
+        if data.len() > 16384 {
+            self.congested = start.elapsed().as_millis() > 12;
+        }
+        Ok(())
     }
     pub fn read(&mut self, s: &mut TcpStream) -> Result<Vec<u8>> {
         let mut h = [0; 4];
@@ -126,6 +139,7 @@ pub fn handshake(s: &mut TcpStream, key: &[u8], host: bool) -> Result<(Cipher, C
         Cipher {
             key: LessSafeKey::new(k),
             seq: 0,
+            congested: false,
         }
     };
     s.set_read_timeout(Some(Duration::from_secs(90)))?;

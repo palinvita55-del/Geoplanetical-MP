@@ -167,3 +167,25 @@ details summary {font-size:12px;color:var(--brass-2);cursor:pointer}
   white-space:normal;padding:8px 15px;box-shadow:var(--shadow);border-radius:var(--r-plate);
   background:var(--surface);border:1px solid var(--hairline-2)}
 @media (max-width:900px){#world-bar {left:12px;transform:none;gap:9px;padding:8px 11px} #world-bar h3{display:none}}
+#gc-nav {display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px}
+#gc-nav .active,.mention {background:var(--raised-2);color:var(--brass-2);border-color:var(--brass)}
+#gc-nav button {flex:1;padding:5px 8px;white-space:nowrap;min-height:29px}
+#gc-body {display:grid;gap:12px;overflow-wrap:anywhere}
+#gc-body .line,#settings .line {flex-wrap:wrap}
+#gc-body .line>* {flex:1;min-width:80px}
+.gc-list {max-height:250px;overflow:auto;display:grid;gap:5px}
+.gc-checks {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}
+#coop-chart {position:absolute;inset:0;pointer-events:none}
+#tab.compact>span:not(#tab-ping),#tab.compact>i {display:none}
+#tab.fade:not(:hover):not(:focus):not([aria-expanded=true]):not([data-unread]) {opacity:.08;transition:opacity .5s}
+#settings input[maxlength="1"] {width:40px}
+#chat .chat-actions {display:none}
+#messages article:hover .chat-actions,#messages article:focus-within .chat-actions {display:flex}
+#chat .chat-actions button {min-height:18px;padding:2px 6px}
+#chat #channel {flex:1}
+#chat small:empty {display:none}
+#chat small {overflow-wrap:anywhere}
+#settings input[type=color],#gc-body input[type=color] {padding:2px}
+#gc-body p {margin:0}
+#room-window .filters {font-size:12px;grid-column:1/-1}
+#room-window .filters .line>* {flex:1;min-width:0}

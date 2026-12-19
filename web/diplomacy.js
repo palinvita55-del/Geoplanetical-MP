@@ -93,7 +93,9 @@ function gcProposal(world, author, command, spec) {
     const validation = xlr(world, war, opponent, args[1] ?? []);
     if (!validation.ok) return GCdeals.fail(validation.reasonId);
     const book = existing ?? gcLedger(world, war, true);
-    return GCdeals.publish(book, [war.id, war.startDay], world.day, author, recipient, validation.demands, replyTo);
+    const result=GCdeals.publish(book, [war.id, war.startDay], world.day, author, recipient, validation.demands, replyTo);
+    if(result.ok&&typeof command.note==='string')book.current.note=command.note.replace(/[\x00-\x1f]/g,' ').slice(0,240);
+    return result;
 }
 
 async function gcDecision(host, actor, request) {
@@ -102,7 +104,7 @@ async function gcDecision(host, actor, request) {
     for (const war of world.wars.values()) {
         const book = gcLedger(world, war);
         if (!book?.current || book.current.id !== request.offer) continue;
-        return GCdeals.decide(book, world.day, actor, request.offer, request.decision,
+        const result=await GCdeals.decide(book, world.day, actor, request.offer, request.decision,
             async (origin, destination, terms) => {
                 const signer = gcExecutive(world, origin.key, origin.party);
                 if (!signer) return GCdeals.fail('absent');
@@ -117,6 +119,12 @@ async function gcDecision(host, actor, request) {
                     return {ok: true};
                 });
             });
+        if(result.accepted){
+            const room=coopRoom(world);
+            (room.signed??=[]).unshift({...book.history.at(-1),war:war.id});
+            room.signed.splice(64);
+        }
+        return result;
     }
     return GCdeals.fail('superseded');
 }

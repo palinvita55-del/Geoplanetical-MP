@@ -1,4 +1,4 @@
-function coopWindows({el,node,btn,line,header,pane,offers,tab,shown,setVisible,layout,announce}){
+function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,setVisible,layout,announce}){
   const key='geoplanetical-coop.windows.v5';
   let saved={},drag=null,mode='',hidden=false;
   try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
@@ -36,7 +36,47 @@ function coopWindows({el,node,btn,line,header,pane,offers,tab,shown,setVisible,l
   prefs.append(line(node('small','Прозрачность'),slider,opacity),
     line(btn('Сбросить окна',reset,'small'),hide),
     node('small','Ctrl + Shift + M — меню · H — скрыть или вернуть всё · R — сбросить окна'));
-  alpha();
+  function option(k,title){
+     const label=node('label','','check'),ck=node('input');ck.type='checkbox';
+     ck.checked=localStorage.getItem('gc.'+k)==='on';
+     ck.onchange=()=>{localStorage.setItem('gc.'+k,ck.checked?'on':'off');if(k==='updates')send({kind:'update-settings',enabled:ck.checked});apply()};
+     label.append(ck,node('span',title));return label;
+  }
+  function apply(){
+     const val=k=>localStorage.getItem('gc.'+k);
+     room().economy=val('low')==='on';
+     tab.classList.toggle('compact',val('compact')==='on');
+     tab.classList.toggle('fade',val('fade')==='on');
+     tab.style.zoom=Number(val('size')||100)/100;
+     pane.style.fontSize=Number(val('font')||13)+'px';
+     if(val('accent'))for(const k of ['--brass','--brass-2'])el.host.style.setProperty(k,val('accent'));
+     if(val('silent')==='on')localStorage.setItem('gc.sound','off');else localStorage.setItem('gc.sound','on');
+     localStorage.setItem('gc.listen',val('deaf')==='on'?'off':'on');layout();
+  }
+  function sliderFor(title,k,min,max,base){
+     const input=node('input');input.type=min?'range':'color';input.min=min;input.max=max;input.value=localStorage.getItem('gc.'+k)||base;
+     input.oninput=()=>{localStorage.setItem('gc.'+k,input.value);apply()};
+     return line(node('small',title),input);
+  }
+  const shortcuts=['M','H','R'].map(k=>localStorage.getItem('gc.key'+k)||k);
+  const keys=line(node('small','Ctrl + Shift'));
+  ['M','H','R'].forEach((k,i)=>{
+     const input=node('input');input.value=shortcuts[i];input.maxLength=1;input.title=['Меню','Скрыть','Сброс'][i];
+     input.onchange=()=>{
+        const letter=input.value.toUpperCase();
+        if(/^[A-Z]$/.test(letter)&&!shortcuts.includes(letter)){shortcuts[i]=letter;localStorage.setItem('gc.key'+k,letter)}
+        input.value=shortcuts[i];
+     };
+     keys.append(input);
+  });
+  prefs.append(line(option('compact','Только глобус'),option('fade','Автоскрытие')),line(option('low','Экономный режим'),option('silent','Без сигналов'),option('deaf','Без голосов')),
+       option('updates','Проверять версии в приватном GitHub при запуске'),sliderFor('Размер кнопки','size',70,145,100),sliderFor('Шрифт','font',12,20,13),sliderFor('Акцент','accent',0,0,'#dfc582'),keys);
+  const languages=node('select');
+  for(const [code,label]of [['auto','Язык игры / Auto'],['ru','Русский'],['en','English'],['fr','Français']])languages.add(new Option(label,code));
+  languages.value=localStorage.getItem('gc.lang')||'auto';
+  languages.onchange=()=>{localStorage.setItem('gc.lang',languages.value);announce('Язык изменится при следующем запуске · Restart required')};
+  prefs.append(languages);
+  apply();alpha();
   const id=box=>box===pane?(box.classList.contains('wide')?'room':'entry'):box.id;
   const bounds=()=>({w:el.host.clientWidth,h:el.host.clientHeight});
   const clamp=(n,max)=>Math.max(8,Math.min(n,max-8));
@@ -103,11 +143,11 @@ function coopWindows({el,node,btn,line,header,pane,offers,tab,shown,setVisible,l
   for(const item of [el.host,pane,offers])watch.observe(item);
   window.addEventListener('keydown',event=>{
     if(!event.ctrlKey||!event.shiftKey||event.altKey||event.repeat)return;
-    if(!['KeyM','KeyH','KeyR'].includes(event.code))return;
+    const shortcut=shortcuts.indexOf(event.code.replace(/^Key/,''));if(shortcut<0)return;
     event.preventDefault();event.stopImmediatePropagation();
-    if(event.code==='KeyH')showAll();
-    if(event.code==='KeyM'){showAll(true);setVisible(!shown())}
-    if(event.code==='KeyR')reset();
+    if(shortcut===1)showAll();
+    if(shortcut===0){showAll(true);setVisible(!shown())}
+    if(shortcut===2)reset();
   },true);
   return {fit};
 }

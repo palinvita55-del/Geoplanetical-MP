@@ -1,8 +1,8 @@
 // The menu supplies localized names. The host supplies playable ids and
 // their valid parties, so two clients may share a country or an exact role.
-function createCampaignSelector(room, write, close, announce) {
+function createCampaignSelector(room, write, close, announce, lang) {
     const countries = new Map();
-    const regions = new Intl.DisplayNames(['ru'], {type:'region'});
+    const regions = new Intl.DisplayNames([['en','fr'].includes(lang)?lang:'ru'], {type:'region'});
     const normalize = s => String(s || '').toLocaleLowerCase('ru').replaceAll('ё','е').trim();
     const titles = {
         '643': {ER:'Единая Россия', KPRF:'КПРФ', LDPR:'ЛДПР', SR:'Справедливая Россия'},

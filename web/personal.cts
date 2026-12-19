@@ -22,19 +22,21 @@ function validate(message:any,country:string){
        .every(id=>ids.has(id)))throw invalid();
 }
 
-function sender(message:any,country:string,send:(data:any)=>void,expire:()=>void) {
+function sender(message:any,country:string,send:(data:any)=>void,expire:()=>void, rate=0) {
     validate(message,country);
     const text=wire.pack(message);
     if(text.length>maximum)throw Error('Размер личного сохранения превышает лимит передачи.');
     const hash=digest(text);
     const requestId=message.requestId;
-    let next=0,confirmed=0,timer:any;
-    function stop(){clearTimeout(timer)}
+    let next=0,confirmed=0,timer:any,pace:any,due=0;
+    function stop(){clearTimeout(timer);clearTimeout(pace)}
     function fill(){
         stop();
         timer=setTimeout(expire,90000);
         timer.unref();
         while(next*blockSize<text.length && next-confirmed<windowSize){
+            if(rate&&Date.now()<due){pace=setTimeout(fill,due-Date.now());pace.unref();break}
+            due=Date.now()+Math.ceil(1000*blockSize/(rate*1024||1));
             const index=next++;
             send({kind:'save-block',requestId,index,
                 ...(index===0?{length:text.length,hash}:{}),

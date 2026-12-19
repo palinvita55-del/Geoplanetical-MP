@@ -3,10 +3,29 @@ const {interfaces}=require('./room.cts');
 const {managedRoom}=require('./steam.cts');
 const wire=require('./wire.js');
 const readline=require('node:readline');
+const maintenance=require('./maintenance.cts');
 const testing=process.argv.includes('--selftest');
 let quit=false;
 async function main(){
+ if(maintenance.start(process.argv.slice(2)))return;
+ if(process.argv.includes('--relay'))return require('./server.cts').relay();
  const game=d.locate();
+ if(process.argv.includes('--compatibility')){
+    require('./sim.cts').check(game);
+    const engine=require('./sim.cts').start(game,()=>{},()=>{});
+    try{
+       const reply=await engine.send('0','coop.catalog',{});
+       if(!reply.ok||reply.payload.length<100)throw Error('Не удалось собрать список стран.');
+       console.error('Игра совместима. Стран · '+reply.payload.length);
+    }finally{await engine.stop()}
+    return;
+ }
+ if(process.argv.includes('--import')){
+    const filename=process.argv[process.argv.indexOf('--import')+1];
+    require('./vault.cts').vault(path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop')).importFile(filename);
+    console.error('Проверено и добавлено в архив.');return;
+ }
+ if(process.argv.includes('--server'))return require('./server.cts').dedicated(game);
  if(testing){
    const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'geocoop-check-'));
    process.env.APPDATA=path.join(tmp,'Roaming');process.env.LOCALAPPDATA=path.join(tmp,'Local');
@@ -49,13 +68,19 @@ async function main(){
      if(chunks.length>720*1024*1024){chunks='';throw Error('Слишком большое сохранение')}
      if(part[0]==='1')return;
      const data=chunks;chunks='';
-     try{room.input(wire.unpack(data))}catch(e:any){console.error(String(e.message).slice(0,120))}
+     try{
+        const packet=wire.unpack(data);
+        if(packet.kind==='update-settings'){maintenance.preference(packet.enabled);if(packet.enabled)maintenance.automatic(send);return}
+        room.input(packet)
+     }catch(e:any){console.error(String(e.message).slice(0,120))}
    });
    input.on('line',(line:string)=>{try{room.network(JSON.parse(line))}catch(e:any){console.error('Ошибка транспорта',e.message)}});
    input.on('close',()=>{if(!quit)process.exit(1)});
-   const program='(()=>{\n'+['wire.js','state.js','port.js','button.js','windows.js','observer.js','backup.js','connect.js','setup.js','chat.js','lobby-view.js','panel.js'].map(read).join('\n')+'\nreturn mountCoop('+JSON.stringify(interfaces())+','+JSON.stringify(require('../mod/mod.json').version)+','+JSON.stringify(read('panel.css'))+');})()';
+   const program='(()=>{\n'+['wire.js','language.js','state.js','port.js','button.js','windows.js','observer.js','backup.js','connect.js','setup.js','audio.js','map.js','desk.js','chat.js','lobby-view.js','panel.js'].map(read).join('\n')+'\nreturn mountCoop('+JSON.stringify(interfaces())+','+JSON.stringify(require('../mod/mod.json').version)+','+JSON.stringify(read('panel.css'))+');})()';
+   if(testing)await page.evaluate("localStorage.setItem('gc.lang','ru')");
    await page.mount(program);
    send({kind:'recent',items:room.history()});
+   if(!testing)maintenance.automatic(send);
    console.error('В окне игры нажмите «Мультиплеер».');
    if(testing)await require(process.argv.includes('--guest')?'../tests/guest.cts':'../tests/live.cts').check(page,game);
    else while(!page.closed()&&!quit)await d.wait(1200);
@@ -64,4 +89,7 @@ async function main(){
    await require('../tests/solo.cts').reload(game,process.argv.includes('--opposition')?'KPRF':'ER');
  }
 }
-main().then(()=>process.exit(0)).catch((e:any)=>{console.error('Ошибка:',String(e.message||e).slice(0,560));process.exit(1)});
+main().then(()=>process.exit(0)).catch((e:any)=>{
+   const why=String(e.message||e).includes('gh.exe')?'Для установки обновлений нужен GitHub CLI с доступом к приватному репозиторию.':String(e.message||e).slice(0,560);
+   if(!testing)maintenance.report('launcher',why);
+   console.error('Ошибка:',why);process.exit(1)});

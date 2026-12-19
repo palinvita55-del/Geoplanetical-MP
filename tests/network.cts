@@ -51,6 +51,7 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
     else if(msg.kind==='chat')state.chat.push(msg.row);
     else if(msg.kind==='note'){state.note=msg.text;log('notice',msg.text)}
     else if(msg.kind==='offline')state.offline=true;
+    else if(msg.kind==='marker')state.marker=msg.marker;
     else if(msg.kind==='world'){state.world=msg.view;state.frames=(state.frames||0)+1}
     else if(msg.kind==='metrics')state.metrics=msg.records;
     else if(msg.kind==='refresh')state.refreshes=(state.refreshes||0)+1;
@@ -89,6 +90,8 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
  seats.push(c);return c;
 }
 async function run(){
+ if(process.argv.includes('--features'))return require('./features.cts').check({client,until,log,wait});
+ if(process.argv.includes('--transfer'))return require('./transfer.cts').check({client,until,log,wait});
  if(process.argv.includes('--upgrade'))return require('./session.cts').check({client,until,subs,log,wait});
  const bind=mock?{ip:'steam'}:interfaces().find((i:any)=>i.name===adapter);assert.ok(bind);
  const a=client('A');a.room.input({kind:'host',ip:bind.ip,name:'A',allow:[...('BCDEFGH')].map(steamId).join(',')});

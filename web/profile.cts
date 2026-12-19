@@ -23,13 +23,15 @@ function profile(folder?:string) {
     }
     function history(){
        return data.recent.map((r:any)=>({address:r.address,title:r.title,locked:r.locked,
-         day:r.day,key:r.key,party:r.party,resume:!!r.ticket && Date.now()-r.time<86400000}));
+         favorite:!!r.favorite,day:r.day,key:r.key,party:r.party,resume:!!r.ticket && Date.now()-r.time<86400000}));
     }
     function prior(address:string,code?:string){
        return data.recent.find((r:any)=>r.address===address&&(!code||r.code===code));
     }
     function joined(server:any){
-       data.recent=[{...server,time:Date.now()},...data.recent.filter((r:any)=>r.address!==server.address)].slice(0,6);
+       const old=prior(server.address);
+       data.recent=[{...server,favorite:!!old?.favorite,time:Date.now()},...data.recent.filter((r:any)=>r.address!==server.address)];
+       let count=0;data.recent=data.recent.filter((r:any)=>r.favorite||++count<=6).slice(0,28);
        flush();
     }
     function role(address:string,actor:any){
@@ -49,7 +51,7 @@ function profile(folder?:string) {
     function save(meta:any,people:any[]){
        if(!meta?.campaignId || !Number.isInteger(meta.inGameDay))return;
        const rows=people.filter(p=>(p.key||p.observer)&&valid(p.identity)).map(s=>({
-         identity:s.identity,name:s.name,host:s.id==='0',
+         identity:s.identity,name:s.name,host:s.id==='0',rights:s.rights,lead:s.lead,policy:s.policy,
          ...(s.observer?{observer:true}:{key:s.key,party:s.party,observer:false})
        }));
        data.campaigns=[{id:meta.campaignId,date:meta.realDate,day:meta.inGameDay,rows},...data.campaigns].slice(0,96);
@@ -62,7 +64,17 @@ function profile(folder?:string) {
        return rows.map((r:any)=>r.observer?{identity:r.identity,name:r.name,observer:true,host:false}:r);
     }
     flush();
-    return {identity:data.identity,history,prior,joined,role,leave,save,restore,
-      clear:()=>{data.recent=[];flush()}};
+    function favorite(address:string){
+       const row=prior(address);if(row){row.favorite=!row.favorite;flush()}
+    }
+    function refresh(items:any[]){
+       // A discovered endpoint may only replace the address for the same invitation.
+       for(const entry of data.recent){
+          const updated=items.find((i:any)=>i.code===entry.code&&i.compatible&&i.title===entry.title);
+          if(updated&&updated.address!==entry.address&&!prior(updated.address)){entry.address=updated.address;flush()}
+       }
+    }
+    return {folder,favorite,refresh,identity:data.identity,history,prior,joined,role,leave,save,restore,
+      clear:()=>{data.recent=data.recent.filter((r:any)=>r.favorite);flush()}};
 }
 module.exports={profile,valid};

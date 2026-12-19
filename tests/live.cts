@@ -95,6 +95,16 @@ async function check(page:any,game:string){
    const pingVisible='$.querySelector("#tab").dataset.connection==="good" && parseInt($.querySelector("#tab-ping").textContent)>0 && $.querySelector("#tab-ping").offsetWidth>0';
    await until(pingVisible,'host sees guest ping',20);
    await capture('lobby');
+   if(process.argv.includes('--tools')){
+      for(const [name,index] of [['room',1],['team',2],['talk',3],['map',4],['archive',5],['network',6]] as any){
+         const data=await evalUi('$.querySelectorAll("#gc-nav button")['+index+'].click();const body=$.querySelector("#gc-body");return [body.hidden,body.textContent.length,body.scrollWidth,body.clientWidth]');
+         assert.ok(!data[0]&&data[1]>5&&data[2]<=data[3]+3,name+' '+JSON.stringify(data));
+         if(['team','talk','room'].includes(name))await capture(name);
+      }
+      await evalUi('$.querySelectorAll("#gc-nav button")[0].click()');
+      assert.ok(await evalUi('return $.querySelector("#channel").options.length>=4'));
+      log('PASS all multiplayer tabs, channel selector, layout');
+   }
    const bounds=()=>evalUi('const b=$.querySelector("#room-window"),r=b.getBoundingClientRect();return [r.x,r.y,r.width,r.height]');
    const drag=async(x:number,y:number,dx:number,dy:number)=>{
      await mouse('mousePressed',x,y,1);await mouse('mouseMoved',x+dx,y+dy,1);await mouse('mouseReleased',x+dx,y+dy,0);
@@ -126,6 +136,16 @@ async function check(page:any,game:string){
    await until(pingVisible,'ping on map',16);
    assert.ok(await evalUi('return !$.querySelector("#mini,#show-mini") && $.querySelector("#room-window").hidden && getComputedStyle($.querySelector("#tab svg")).color===getComputedStyle($.querySelector("#tab-ping")).color'));
    await capture('button');
+   if(process.argv.includes('--tools')){
+     await evalUi('$.querySelector("#tab").click();$.querySelectorAll("#gc-nav button")[4].click()');
+     await until('!$.querySelector("#gc-body").hidden && !!btn("Координаты в чат")','map tools',15);
+     const cam=await evalUi('btn("Координаты в чат").click();return window.__geo.globe.observationCamera()');
+     await wait(450);
+     assert.ok(chat.some(m=>m.point&&Math.abs(m.point[0]-cam[0])<0.05));
+     await capture('map-tools');
+     await evalUi('$.querySelectorAll("#gc-nav button")[0].click();$.querySelector("#tab").click()');
+     log('PASS coordinates sent to peer');
+   }
    await evalUi('$.querySelector("#make-backup").click()');
    await until('window.desktop.saves.list().then(a=>a.saves?.some(s=>s.id.startsWith("Coop-D") && s.bytes>0))','host .gsav backup',42);
    if(process.argv.includes('--rotate')){

@@ -18,7 +18,7 @@ module.exports = function createAgreementBook(rules) {
 
     function close(book, day, outcome) {
         const {id, author, recipient} = book.current;
-        book.history.push({id, day, outcome, from: author.key, to: recipient.key});
+        book.history.push({id, day, outcome, from: author.key, to: recipient.key,terms:clone(book.current.terms),note:book.current.note||''});
         if (book.history.length > 12) book.history.shift();
         book.current = null;
     }
@@ -42,7 +42,7 @@ module.exports = function createAgreementBook(rules) {
         return {
             id: p.id, from: p.author.key, to: p.recipient.key,
             until: p.expires - 1, received: same(actor, p.recipient),
-            demands: clone(p.terms), revision: book.sequence, counter: p.counter
+            history:book.history.slice(-8),note:p.note||'',demands: clone(p.terms), revision: book.sequence, counter: p.counter
         };
     }
 

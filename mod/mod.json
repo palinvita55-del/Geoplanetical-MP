@@ -1,7 +1,7 @@
 {
   "id": "geoplanetical-coop",
   "name": "Мультиплеер • Geoplanetical Coop",
-  "version": "0.5.1",
+  "version": "1.0.0-rc.1",
   "tier": "presentation",
   "contentApi": 1,
   "description": "Сетевая игра с лобби и поиском LAN, независимым наблюдением, восстановлением связи и резервными копиями. Запустите Geoplanetical-Coop.exe и нажмите «Мультиплеер»."

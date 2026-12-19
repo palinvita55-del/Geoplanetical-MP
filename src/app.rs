@@ -11,6 +11,72 @@ use std::sync::{
 use std::thread;
 use std::time::Duration;
 
+// Ordered binary microframes. A single packet keeps the original encoding.
+// Only chunks of background transfers may yield to a game response.
+// Byte tags for the most common headers. The handshake/hello remains plain
+// so older clients can still receive a human-readable version mismatch.
+const HEADERS: &[&[u8]] = &[
+    br#"{"kind":"request","req":{"command":"clock.pulse","payload":{"#,
+    br#"{"kind":"game","msg":{"#,
+    br#"{"kind":"probe-ack","at":"#,
+    br#"{"kind":"probe","at":"#,
+    br#"{"kind":"metrics","records":["#,
+    br#"{"kind":"lobby","action":"#,
+    br#"{"kind":"chat","row":{"#,
+];
+fn compact(data: &[u8]) -> Vec<u8> {
+    for (i, prefix) in HEADERS.iter().enumerate() {
+        if let Some(tail) = data.strip_prefix(*prefix) {
+            let mut out = Vec::with_capacity(tail.len() + 1);
+            out.push(i as u8 + 1);
+            out.extend_from_slice(tail);
+            return out;
+        }
+    }
+    data.to_vec()
+}
+fn expand(data: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
+    let tag = *data.first()?;
+    if tag >= 32 {
+        return std::str::from_utf8(data)
+            .ok()
+            .map(std::borrow::Cow::Borrowed);
+    }
+    let start = *HEADERS.get(tag.checked_sub(1)? as usize)?;
+    String::from_utf8([start, &data[1..]].concat())
+        .ok()
+        .map(std::borrow::Cow::Owned)
+}
+fn frames(data: &[u8]) -> Option<Vec<&[u8]>> {
+    if data.first() != Some(&0) {
+        return Some(vec![data]);
+    }
+    let mut body = &data[1..];
+    let mut result = Vec::new();
+    while !body.is_empty() {
+        if result.len() >= 16 || body.len() < 4 {
+            return None;
+        }
+        let n = u32::from_be_bytes(body[..4].try_into().ok()?) as usize;
+        if n == 0 || n > body.len() - 4 {
+            return None;
+        }
+        result.push(&body[4..4 + n]);
+        body = &body[4 + n..];
+    }
+    Some(result)
+}
+fn batch(items: &mut Vec<Vec<u8>>) -> Vec<u8> {
+    if items.len() == 1 {
+        return items.pop().unwrap();
+    }
+    let mut out = vec![0];
+    for data in items.drain(..) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(&data);
+    }
+    out
+}
 struct Peer {
     socket: TcpStream,
     tx: SyncSender<Vec<u8>>,
@@ -76,24 +142,40 @@ impl Hub {
         let who = id.clone();
         self.emit(json!({"ev":"open","id":id}));
         thread::spawn(move || {
-            while let Ok(data) = rx.recv() {
+            let mut carry = None;
+            'send: while let Some(first) = carry.take().or_else(|| rx.recv().ok()) {
+                let mut queue = vec![first];
+                if queue[0].len() < 8192 {
+                    while queue.len() < 16 {
+                        let Ok(next) = rx.try_recv() else { break };
+                        if next.len() > 8191 {
+                            carry = Some(next);
+                            break;
+                        }
+                        queue.push(next);
+                    }
+                }
+                let data = batch(&mut queue);
                 if enc.send(&mut copy, &data).is_err() {
-                    break;
+                    break 'send;
                 }
             }
             let _ = copy.shutdown(Shutdown::Both);
         });
         thread::spawn(move || {
-            while hub.alive(g) {
+            'read: while hub.alive(g) {
                 let Ok(data) = dec.read(&mut sock) else { break };
                 if server && data.len() > 128 * 1024 {
                     break;
                 }
-                let Ok(body) = String::from_utf8(data) else {
-                    break;
-                };
-                if hub.alive(g) {
-                    hub.emit(json!({"ev":"data","id":who,"body":body}));
+                let Some(list) = frames(&data) else { break };
+                for item in list {
+                    let Some(body) = expand(item) else {
+                        break 'read;
+                    };
+                    if hub.alive(g) {
+                        hub.emit(json!({"ev":"data","id":who,"body":body}));
+                    }
                 }
             }
             if hub.alive(g) {
@@ -173,7 +255,7 @@ impl Hub {
             "send" => {
                 if let Some(p) = self.peers.lock().unwrap().get(id) {
                     let b = v["body"].as_str().unwrap_or("").as_bytes();
-                    if b.len() > transport::MAX || p.tx.try_send(b.to_vec()).is_err() {
+                    if b.len() > transport::MAX || p.tx.try_send(compact(b)).is_err() {
                         let _ = p.socket.shutdown(Shutdown::Both);
                     }
                 }
@@ -209,4 +291,30 @@ pub fn serve(input: impl std::io::Read, output: impl Write + Send + 'static) {
         }
     }
     hub.reset();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn header_roundtrip_and_batch_order() {
+        let src = [
+            r#"{"kind":"request","req":{"command":"clock.pulse","payload":{"dtSeconds":0}}}"#,
+            r#"{"kind":"lobby","action":"chat","text":"Привет"}"#,
+            r#"{"kind":"hello"}"#,
+        ];
+        let mut packets: Vec<_> = src.iter().map(|x| compact(x.as_bytes())).collect();
+        assert!(packets[0].len() < src[0].len() / 2);
+        let all = batch(&mut packets);
+        let decoded = frames(&all)
+            .unwrap()
+            .into_iter()
+            .map(|x| expand(x).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(decoded, src);
+        for n in 2..6 {
+            assert!(frames(&all[..n]).is_none());
+        }
+        assert!(expand(&[29]).is_none());
+    }
 }

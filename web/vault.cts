@@ -1,0 +1,145 @@
+// Content-addressed native save parts. The manifest is committed last.
+// Never trust a path, slot id or compressed byte count from a peer.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),z=require('node:zlib');
+const ids=['core','countries','construction','cgetrade','people','finance','transport','statistics'];
+const digest=(x:any)=>crypto.hash('sha256',x);
+const valid=(s:any)=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+const requireValid=(v:any)=>{if(!v)throw Error('Повреждена контрольная точка. Загрузка отменена.')};
+const chunk=192*1024;
+function verify(m:any){
+    requireValid(m?.format===1&&m.meta?.saveVersion==='1.2.7'&&Number.isSafeInteger(m.meta.inGameDay)&&
+       typeof m.meta.campaignId==='string'&&Array.isArray(m.parts)&&m.parts.length===8&&
+       Array.isArray(m.players)&&m.players.length<=8&&m.players.every((p:any)=>typeof p.name==='string'&&typeof p.party!=='object')&&
+       ids.every(id=>m.parts.some((p:any)=>p.id===id)));
+    let raw=0,total=0;
+    for(const p of m.parts){
+        requireValid(valid(p.hash)&&Number.isSafeInteger(p.size)&&p.size>0&&Number.isSafeInteger(p.rawBytes)&&p.rawBytes>0&&
+          ['identity','zstd','deflate'].includes(p.compression));
+        total+=p.size;raw+=p.rawBytes;
+    }
+    requireValid(raw<=640*1024*1024&&total<=250*1024*1024&&JSON.stringify(m).length<500000);
+}
+function vault(folder:string){
+    const dir=path.join(folder,'checkpoints-v1');
+    fs.mkdirSync(dir,{recursive:true});
+    const loc=(hash:string,ext='.bin')=>{requireValid(valid(hash));return path.join(dir,hash+ext)};
+    const tmp=()=>path.join(dir,crypto.randomUUID()+'.part');
+    function write(file:string,bytes:any){
+        const t=tmp();fs.writeFileSync(t,bytes,{flag:'wx',mode:0o600});fs.renameSync(t,file);
+    }
+    function has(p:any){
+        try{return fs.statSync(loc(p.hash)).size===p.size&&digest(fs.readFileSync(loc(p.hash)))===p.hash}catch{return false}
+    }
+    function read(id:string){
+        const bytes=fs.readFileSync(loc(id,'.json'));requireValid(digest(bytes)===id);
+        const m=JSON.parse(bytes.toString());verify(m);return m;
+    }
+    function list(){
+        const rows:any[]=[];
+        for(const file of fs.readdirSync(dir).filter((n:string)=>/^[a-f0-9]{64}\.json$/.test(n))){
+            const id=file.slice(0,64);
+            try{
+                const m=read(id);
+                const players=m.players.map(({name,key,party,lead,observer}:any)=>({name,key,party,lead,observer}));
+                rows.push({id,date:m.created,day:m.meta.inGameDay,gameDate:m.meta.inGameDate,country:m.meta.playerKey,
+                    title:m.title,pinned:fs.existsSync(loc(id,'.pin')),players});
+            }catch{rows.push({id,broken:true,date:0})}
+        }
+        return rows.sort((a,b)=>b.date-a.date);
+    }
+    function commit(m:any){
+        verify(m);requireValid(m.parts.every(has));
+        const text=JSON.stringify(m),id=digest(text);
+        write(loc(id,'.json'),text);
+        // Keep six recent unpinned snapshots per campaign. Never touch .gsav.
+        const items=list(),keep=new Set();let seen=0;
+        if(!items.some(r=>r.broken)){
+            for(const r of items){
+                const row=read(r.id);
+                if(!r.pinned&&row.meta.campaignId===m.meta.campaignId&&++seen>6&&r.id!==id){
+                    fs.unlinkSync(loc(r.id,'.json'));continue;
+                }
+                for(const p of row.parts)keep.add(p.hash);
+            }
+            for(const name of fs.readdirSync(dir))if(/^[a-f0-9]{64}\.bin$/.test(name)&&!keep.has(name.slice(0,64))){
+                try{fs.unlinkSync(loc(name.slice(0,64)))}catch{}
+            }
+        }
+        return id;
+    }
+    function capture(snapshot:any,players:any[],title:string,settings:any,chat:any[]){
+        const payloads=new Map();
+        const parts=snapshot.artifact.parts.map(({id,rawBytes,compression,bytes}:any)=>{
+            const data=Buffer.from(bytes),hash=digest(data);payloads.set(hash,data);
+            return {id,rawBytes,compression,hash,size:data.length};
+        });
+        const m={format:1,meta:snapshot.meta,parts,players,title,created:Date.now(),settings,chat};
+        verify(m);
+        for(const p of parts)if(!has(p))write(loc(p.hash),payloads.get(p.hash));
+        return commit(m);
+    }
+    function load(id:string){
+        const m=read(id);requireValid(m.parts.every(has));
+        const parts=m.parts.map((p:any)=>{
+            const b=fs.readFileSync(loc(p.hash));
+            // The last three parts carry the engine's own deflate codecs.
+            if(p.compression==='deflate')return {id:p.id,rawBytes:p.rawBytes,bytes:b.buffer.slice(b.byteOffset,b.byteOffset+b.length),compression:'deflate'};
+            const raw=p.compression==='zstd'?z.zstdDecompressSync(b,{maxOutputLength:p.rawBytes}):b;
+            requireValid(raw.length===p.rawBytes);
+            return {id:p.id,rawBytes:p.rawBytes,bytes:raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length),compression:'identity'};
+        });
+        return {meta:m.meta,parts,formatVersion:3};
+    }
+    function pin(id:string,keep:boolean){read(id);if(keep)write(loc(id,'.pin'),'1');else if(fs.existsSync(loc(id,'.pin')))fs.unlinkSync(loc(id,'.pin'))}
+    function archive(id:string){
+        const m=read(id);requireValid(m.parts.every(has));
+        const bytes=Buffer.from(JSON.stringify(m)),size=Buffer.alloc(4);size.writeUInt32BE(bytes.length);
+        const name=path.join(dir,'Coop-'+id.slice(0,12)+'.gcpack');
+        const t=tmp();fs.writeFileSync(t,Buffer.concat([Buffer.from('GCP1'),size,bytes]),{flag:'wx'});
+        for(const p of m.parts)fs.appendFileSync(t,fs.readFileSync(loc(p.hash)));
+        fs.renameSync(t,name);return name;
+    }
+    function importFile(name:string){
+        requireValid(fs.statSync(name).size<=252*1024*1024);
+        const bytes=fs.readFileSync(name);requireValid(bytes.toString('ascii',0,4)==='GCP1');
+        let offset=8+bytes.readUInt32BE(4);requireValid(offset<bytes.length&&offset<2000000);
+        const m=JSON.parse(bytes.toString('utf8',8,offset));verify(m);
+        for(const p of m.parts){
+            const part=bytes.subarray(offset,offset+p.size);offset+=p.size;
+            requireValid(part.length===p.size&&digest(part)===p.hash);if(!has(p))write(loc(p.hash),part);
+        }
+        requireValid(offset===bytes.length);return commit(m);
+    }
+    function block(m:any,index:number,offset:number){
+        requireValid(Number.isSafeInteger(index)&&Number.isSafeInteger(offset)&&index>=0&&index<8&&offset>=0&&offset<m.parts[index].size&&offset%chunk===0);
+        const p=m.parts[index],file=fs.openSync(loc(p.hash),'r');
+        try{
+            const data=Buffer.alloc(Math.min(chunk,p.size-offset));
+            requireValid(fs.readSync(file,data,0,data.length,offset)===data.length);return data.toString('base64');
+        }finally{fs.closeSync(file)}
+    }
+    function receive(m:any){
+        verify(m);
+        let index=0,offset=0,t='';
+        const abort=()=>{if(t&&fs.existsSync(t))fs.unlinkSync(t);t=''};
+        function next(){
+            while(index<8&&!offset&&has(m.parts[index]))index++;
+            if(index===8)return {done:commit(m)};
+            return {index,offset};
+        }
+        function push(b:any){
+            const p=m.parts[index];
+            requireValid(p&&index===b.index&&offset===b.offset&&typeof b.data==='string'&&b.data.length<=chunk*2);
+            const bytes=Buffer.from(b.data,'base64');requireValid(bytes.length===Math.min(chunk,p.size-offset));
+            if(!offset)t=tmp();
+            fs.appendFileSync(t,bytes,{flag:offset?'a':'wx'});offset+=bytes.length;
+            if(offset===p.size){
+                requireValid(digest(fs.readFileSync(t))===p.hash);fs.renameSync(t,loc(p.hash));t='';index++;offset=0;
+            }
+            return next();
+        }
+        return {next,push,abort};
+    }
+    return {read,list,load,pin,capture,archive,importFile,block,receive};
+}
+module.exports={vault,verify};

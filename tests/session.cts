@@ -161,9 +161,8 @@ async function check({client,until,subs,log,wait}:any){
     await host.request('session.shutdown');
     log('PASS v5');
   }finally{
-     const file=path.join(folder,'network-v5.json');
-     if(fs.existsSync(file))fs.unlinkSync(file);
-     fs.rmdirSync(folder);
+     // The isolated profile now contains checkpoints as well.
+     fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});
   }
 }
 module.exports={check};

@@ -2,7 +2,9 @@
 
 Сетевой мод для Geoplanetical 1.2.7, сборка Steam 27483098, Windows x64. В одной сессии могут участвовать до восьми человек с учётом ведущего и наблюдателей.
 
-**[Скачать готовый мод 0.5.1 для Windows](https://github.com/palinvita55-del/Geoplanetical-Coop/releases/download/v0.5.1/Geoplanetical-Coop-0.5.1-win64.zip)** · [Инструкция](ПРОЧТИ%20МЕНЯ.txt) · [Результаты проверок](ПРОВЕРКИ.txt)
+**1.0.0-rc.1** · [120 функций и ограничения](ВОЗМОЖНОСТИ.md) · [Инструкция](ПРОЧТИ%20МЕНЯ.txt) · [Проверки](ПРОВЕРКИ.txt)
+
+Сборка для испытаний с друзьями. Основная ветка и стабильный выпуск 0.5.1 сохранены. Сетевые протоколы этих версий несовместимы. Ветка включает изменения кооператива, синхронизации, переговоров, карты, наблюдения, резервного копирования и запуска.
 
 ## Как запустить
 
@@ -26,13 +28,7 @@
 cargo test --locked --release
 cargo build --locked --release
 Copy-Item -LiteralPath .\target\release\geocoop.exe -Destination .\Geoplanetical-Coop.exe
-.\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts
+.\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts tests\v1.cts
 ```
 
 В каталоге `src` находятся лаунчер и сетевой транспорт. В `web` расположены интерфейс, сетевые сессии и адаптер игры. В `tests` находятся проверки. Сторонние лицензии доступны в [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) и [runtime/LICENSE](runtime/LICENSE).
-
-SHA-256 архива `Geoplanetical-Coop-0.5.1-win64.zip`
-
-```text
-03acd9741e501ff6707311be5fd503dbda63f777c68406125492f3422a99574b
-```

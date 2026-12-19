@@ -17,3 +17,9 @@ node_modules/
 network-v5.json
 mods.json
 SHA256SUMS.txt
+/versions/
+*.gcpack
+*.jsonl
+*.part
+server.json
+relay.json
