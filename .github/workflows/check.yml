@@ -15,5 +15,5 @@ jobs:
           node-version: '24'
       - run: cargo fmt --check
       - run: cargo test --release --locked
-      - run: node --test tests/port.cts tests/policy.cts tests/lobby.cts tests/personal.cts tests/upgrade.cts tests/v1.cts
+      - run: node --test tests/port.cts tests/policy.cts tests/lobby.cts tests/personal.cts tests/upgrade.cts tests/v1.cts tests/releases.cts tests/updater.cts
       - run: node tests/local.cts

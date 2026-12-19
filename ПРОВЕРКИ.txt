@@ -1,4 +1,4 @@
-Geoplanetical Coop 1.0.0-rc.4   /   Windows x64, Geoplanetical 1.2.7
+Geoplanetical Coop 1.0.0-rc.5   /   Windows x64, Geoplanetical 1.2.7
 Сборка Steam 27483098. Контрольная сумма симуляции SHA-256
 bc75e9e229e5c2ece7f350aa0383176d4c6a9db6bc5fd14a92fbbddb5b0a00fb
 
@@ -9,6 +9,12 @@ bc75e9e229e5c2ece7f350aa0383176d4c6a9db6bc5fd14a92fbbddb5b0a00fb
 
 .\Geoplanetical-Coop.exe --verify
 .\Geoplanetical-Coop.exe --compatibility
+
+Команды ниже запрашивают список выпусков приватного репозитория.
+Нужен доступ через Git или GitHub CLI. Файлы мода не изменяются.
+
+.\Geoplanetical-Coop.exe --check --stable
+.\Geoplanetical-Coop.exe --check --preview
 
 Для следующих трёх проверок закройте игру и лаунчер. Каждая запускает
 игру с временным профилем. Дождитесь окончания одной перед запуском другой.
@@ -30,7 +36,7 @@ bc75e9e229e5c2ece7f350aa0383176d4c6a9db6bc5fd14a92fbbddb5b0a00fb
 cargo fmt --check
 cargo clippy --all-targets --release --locked -- -D warnings
 cargo test --release --locked
-.\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts tests\v1.cts
+.\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts tests\v1.cts tests\releases.cts tests\updater.cts
 .\runtime\node.exe tests\local.cts
 
 Для проверки независимых войн укажите свой путь к игре. Первая команда

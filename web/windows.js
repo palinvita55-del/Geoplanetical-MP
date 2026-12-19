@@ -1,14 +1,114 @@
-function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,setVisible,layout,announce,chat}){
+function coopUpdatePanel({node,btn,line,room,send,translate,announce,version,settings,prefs,pane,content,el}){
+  const box=node('section');
+  box.id='gc-update';
+  const mark=(name,item)=>{item.dataset.update=name;return item};
+  const current=mark('current',node('span',version)),target=mark('target',node('strong'));
+  const versions=node('small','','gc-versions');
+  versions.append(current,target);
+  const enabled=mark('enabled',node('input')),auto=node('label','','check');
+  enabled.type='checkbox';
+  auto.append(enabled,node('span',translate('Проверять GitHub при запуске')));
+  const channel=mark('channel',node('select'));
+  channel.setAttribute('aria-label',translate('Канал обновлений'));
+  channel.add(new Option(translate('Стабильные'),'stable'));
+  channel.add(new Option(translate('Стабильные и тестовые'),'preview'));
+  const status=mark('status',node('small')),progress=mark('progress',node('progress'));
+  status.setAttribute('role','status');
+  progress.max=100;progress.setAttribute('aria-label',translate('Установка обновления'));
+  const check=mark('check',btn('Проверить',()=>request({kind:'update-check'}),'small'));
+  const install=mark('install',btn('Обновить и перезапустить',()=>{
+    if(!canInstall())return;
+    confirming=state.tag;
+    refresh();
+    cancel.focus();
+  },'main'));
+  const prompt=node('div','','gc-update-confirm'),warning=node('small');
+  const cancel=mark('cancel',btn('Отмена',()=>{confirming='';refresh();install.focus()},'small'));
+  const accept=mark('confirm',btn('Установить',event=>{
+    // Only a second, explicit user action can authorize this exact version.
+    if(!event.isTrusted||event.detail>1||!confirming||confirming!==state.tag||!canInstall())return;
+    request({kind:'update-install',tag:confirming});
+  },'small main'));
+  prompt.append(warning,line(cancel,accept));
+  box.append(line(node('h3','Обновления'),versions),auto,line(channel,check),status,progress,install,prompt);
+  prefs.prepend(box);
+
+  let state={phase:'idle',tag:'',message:''},pending='initial',confirming='',notified='';
+  const inMenu=()=>room().mode==='off'&&!window.__geo?.getSim?.()&&
+    !!document.querySelector('#screen-menu.active.revealed:not([inert])');
+  const visible=()=>!pane.hidden&&!prefs.hidden&&!el.host.inert;
+  const available=()=>['available','error'].includes(state.phase)&&/^v\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(state.tag);
+  const canInstall=()=>!pending&&available()&&visible()&&inMenu();
+  function request(packet){
+    if(pending||!visible())return;
+    pending=packet.kind;
+    confirming='';
+    refresh();
+    send(packet);
+  }
+  enabled.onchange=channel.onchange=()=>{
+    if(!['stable','preview'].includes(channel.value)){channel.value=state.channel||'stable';return}
+    request({kind:'update-settings',enabled:enabled.checked,channel:channel.value});
+  };
+  function refresh(){
+    const loading=installing();
+    const availableHere=canInstall();
+    if(!availableHere)confirming='';
+    box.dataset.phase=state.phase;
+    settings.toggleAttribute('data-upgrade',available());
+    content.inert=loading&&room().mode==='off';
+    enabled.disabled=channel.disabled=loading||!!pending||!!confirming;
+    check.disabled=enabled.disabled||state.phase==='checking';
+    install.hidden=!available()||!!confirming;
+    install.disabled=!availableHere;
+    prompt.hidden=!confirming;
+    accept.disabled=!confirming;
+    if(confirming)warning.textContent=translate('Игра перезапустится с версией')+' '+confirming+'. '+translate('Текущая версия сохранится для отката.');
+    const text=state.phase==='available'&&!inMenu()?translate('Для установки выйдите из комнаты и вернитесь в главное меню.'):state.message;
+    if(status.textContent!==text)status.textContent=text;
+    status.hidden=!text||!!confirming;
+    progress.hidden=!loading;
+    if(Number.isFinite(state.progress)&&state.progress>=0)progress.value=Math.min(100,state.progress);
+    else progress.removeAttribute('value');
+  }
+  function installing(){
+    return pending==='update-install'||['downloading','installing','restarting'].includes(state.phase);
+  }
+  function receive(packet){
+    if(!['stable','preview'].includes(packet.channel)||typeof packet.enabled!=='boolean')return;
+    const wasInstalling=installing();
+    state=packet;
+    pending='';confirming='';
+    channel.value=state.channel;
+    enabled.checked=state.enabled;
+    current.textContent=state.current||version;
+    target.hidden=!state.tag;
+    target.textContent=state.tag||'';
+    refresh();
+    if(state.phase==='available'&&available()&&notified!==state.tag){
+      notified=state.tag;
+      if(!visible())announce(translate('Доступно обновление')+' '+state.tag+' · '+translate('Мультиплеер')+' → ⚙');
+    }
+    if(wasInstalling&&state.phase==='error'&&!visible()&&state.message)announce(state.message);
+  }
+  const menu=document.getElementById('screen-menu');
+  if(menu)new MutationObserver(refresh).observe(menu,{attributes:true,attributeFilter:['class','inert']});
+  refresh();
+  return {receive,refresh};
+}
+
+function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,setVisible,layout,announce,chat,translate,version,content}){
   const key='geoplanetical-coop.windows.v5';
   let saved={},drag=null,mode='',hidden=false;
   try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
   const persist=()=>{try{localStorage.setItem(key,JSON.stringify(saved))}catch{}};
   const prefs=node('section');prefs.id='settings';prefs.hidden=true;
-  const settings=btn('⚙',()=>{prefs.hidden=!prefs.hidden;layout();fit()},'subtle tools');
-  settings.id='options';settings.title='Окна и горячие клавиши';
+  const settings=btn('⚙',()=>{prefs.hidden=!prefs.hidden;updates.refresh();layout();fit()},'subtle tools');
+  settings.id='options';settings.title=translate('Настройки и обновления');
   settings.setAttribute('aria-label',settings.title);
   header.insertBefore(settings,header.lastChild);
   header.after(prefs);
+  const updates=coopUpdatePanel({node,btn,line,room,send,translate,announce,version,settings,prefs,pane,content,el});
   const slider=node('input');slider.type='range';slider.id='opacity';slider.min='45';slider.max='100';
   const opacity=node('small');
   function alpha(){
@@ -22,6 +122,7 @@ function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,se
     if(hidden){el.activeElement?.blur();chat?.release()}
     el.host.classList.toggle('gc-hidden',hidden);
     el.host.inert=hidden;
+    updates.refresh();
     if(!hidden){layout();fit();chat?.read()}
   };
   function reset(){
@@ -39,7 +140,7 @@ function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,se
   function option(k,title){
      const label=node('label','','check'),ck=node('input');ck.type='checkbox';
      ck.checked=localStorage.getItem('gc.'+k)==='on';
-     ck.onchange=()=>{localStorage.setItem('gc.'+k,ck.checked?'on':'off');if(k==='updates')send({kind:'update-settings',enabled:ck.checked});apply()};
+     ck.onchange=()=>{localStorage.setItem('gc.'+k,ck.checked?'on':'off');apply()};
      label.append(ck,node('span',title));return label;
   }
   function apply(){
@@ -70,7 +171,7 @@ function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,se
      keys.append(input);
   });
   prefs.append(line(option('compact','Только глобус'),option('fade','Автоскрытие')),line(option('low','Экономный режим'),option('silent','Без сигналов'),option('deaf','Без голосов')),
-       option('updates','Проверять версии в приватном GitHub при запуске'),sliderFor('Размер кнопки','size',70,145,100),sliderFor('Шрифт','font',12,20,13),sliderFor('Акцент','accent',0,0,'#dfc582'),keys);
+       sliderFor('Размер кнопки','size',70,145,100),sliderFor('Шрифт','font',12,20,13),sliderFor('Акцент','accent',0,0,'#dfc582'),keys);
   const languages=node('select');
   for(const [code,label]of [['auto','Язык игры / Auto'],['ru','Русский'],['en','English'],['fr','Français']])languages.add(new Option(label,code));
   languages.value=localStorage.getItem('gc.lang')||'auto';
@@ -149,5 +250,5 @@ function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,se
     if(shortcut===0){showAll(true);setVisible(!shown())}
     if(shortcut===2)reset();
   },true);
-  return {fit};
+  return {fit,updates};
 }

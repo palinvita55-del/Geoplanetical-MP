@@ -984,6 +984,6 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  const ping=setInterval(probe,2400);
  const worldTimer=setInterval(sendWorld,850);
  ping.unref();worldTimer.unref();
- return {input,network,dedicatedClock,setStopping:(v:boolean)=>{if(options.dedicated)stopping=v},history:profile.history,close:()=>{clearInterval(ping);clearInterval(worldTimer);reset()},drop:()=>transport({cmd:'drop',id:'host'})};
+ return {input,network,idle:()=>mode==='off'&&!live,dedicatedClock,setStopping:(v:boolean)=>{if(options.dedicated)stopping=v},history:profile.history,close:()=>{clearInterval(ping);clearInterval(worldTimer);reset()},drop:()=>transport({cmd:'drop',id:'host'})};
 }
 module.exports={createRoom,interfaces};

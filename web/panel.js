@@ -54,7 +54,7 @@ function mountCoop(adapters,version,styles){
   const tools={translate,lang,node,btn,line,send:write,announce:note,room:()=>state,shown:()=>shown,tab};
   const selector=createCampaignSelector(()=>state,write,()=>setVisible(false),note,lang);
   const chat=createRoomChat(tools);
-  const windows=coopWindows({...tools,el,header,pane,offers:offerPanel,setVisible,layout,chat});
+  const windows=coopWindows({...tools,el,header,pane,offers:offerPanel,setVisible,layout,chat,version,content});
   const login=coopLogin(tools,adapters,()=>shown&&state.mode==='off'&&!window.__geo?.getSim?.());
   const backup=coopBackups(tools);
   // Give an active map draft first refusal of Escape outside form controls.
@@ -67,11 +67,12 @@ function mountCoop(adapters,version,styles){
     pane.hidden=!shown;
     tab.setAttribute('aria-expanded',String(shown));
     if(shown){paint();chat.read()}
-    else chat.release();
+    else {windows.updates.refresh();chat.release()}
   }
 
   function paint(){
     const active=state.mode!=='off';
+    windows.updates.refresh();
     pane.classList.toggle('wide',active);
     kicker.textContent=active?(state.mode==='host'?'Ведущий':'Гость')+'   /   '+(state.server?.title||'Подключение'):'Geoplanetical  /  '+version;
     heading.textContent=translate(active?((info||viewer.active())?'Участники и чат':'Лобби'):'Мультиплеер');
@@ -242,6 +243,7 @@ function mountCoop(adapters,version,styles){
     const text=queue;queue='';
     const packet=wire.unpack(text);
     switch(packet.kind){
+      case 'update-status':windows.updates.receive(packet);break;
       case 'game': bridge.receive(packet.msg); break;
       case 'marker':map.receive(packet.marker,packet.sentAt);break;
       case 'voice':chat.audio.play(packet);break;

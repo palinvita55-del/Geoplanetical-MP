@@ -1,9 +1,15 @@
 // Release maintenance stays outside the Steam installation. Only a fixed
 // private repository is consulted. LAN use never requires GitHub access.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),os=require('node:os');
-const {execFileSync,spawnSync}=require('node:child_process');
-const root=path.resolve(__dirname,'..'),repo='palinvita55-del/Geoplanetical-Coop';
-const current=require('../mod/mod.json').version;
+const {execFile,spawnSync}=require('node:child_process');
+const extract=require('node:util').promisify(execFile);
+const releases=require('./releases.cts');
+const local=path.resolve(__dirname,'..'),current=require('../mod/mod.json').version;
+// A selected release lives in <base>/versions/<tag>. Keep the full
+// installation history anchored to <base> across successive updates.
+const delegated=releases.validTag(path.basename(local))&&path.basename(path.dirname(local))==='versions';
+const root=delegated?path.dirname(path.dirname(local)):local;
+const baseVersion=delegated?require(path.join(root,'mod','mod.json')).version:current;
 const folder=()=>path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop');
 const hash=(file:string)=>crypto.hash('sha256',fs.readFileSync(file));
 const paths=(base:string,name:string)=>{
@@ -39,28 +45,15 @@ function report(area:string,reason:string){
        fs.appendFileSync(log,JSON.stringify(row)+'\n');
     }catch{}
 }
-const opts={encoding:'utf8',timeout:15000,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never',GH_PROMPT_DISABLED:'1'}};
-const stable=(tag:string)=>/^v\d+\.\d+\.\d+$/.test(tag);
-function newer(a:string,b:string){
-    const right=b.replace(/^v/,'').split('-')[0].split('.').map(Number);
-    const left=a.replace(/^v/,'').split('.').map(Number);
-    for(let i=0;i<3;i++)if(left[i]!==right[i])return left[i]>right[i];
-    return b.includes('-');
-}
-function latest(){
-    const refs=execFileSync('git.exe',['ls-remote','--tags','--refs','https://github.com/'+repo+'.git'],opts);
-    const list=refs.trim().split(/\r?\n/).map((s:string)=>s.split('/').pop()).filter(stable);
-    return list.sort((a:string,b:string)=>newer(a,b)?-1:newer(b,a)?1:0)[0];
-}
-function archiveInstall(archive:string,digest:string,tag:string){
-    if(!stable(tag)||!/^sha256:[a-f0-9]{64}$/.test(digest)||'sha256:'+hash(archive)!==digest)throw Error('Проверка релизного архива не пройдена.');
+async function stageArchive(archive:string,digest:string,tag:string){
+    if(!releases.validTag(tag)||!/^sha256:[a-f0-9]{64}$/.test(digest)||'sha256:'+hash(archive)!==digest)throw Error('Проверка релизного архива не пройдена.');
     const home=path.join(root,'versions');fs.mkdirSync(home,{recursive:true});
     const tmp=fs.mkdtempSync(path.join(home,'stage-'));
     const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
     const script="$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead($env:GC_ZIP);try{if($z.Entries.Count -gt 1000 -or ($z.Entries|Measure-Object -Property Length -Sum).Sum -gt 450MB){throw 'Size'};foreach($e in $z.Entries){if($e.FullName -match '(^[\\\\/]|:|\\.\\.)'){throw 'Path'}}}finally{$z.Dispose()};[IO.Compression.ZipFile]::ExtractToDirectory($env:GC_ZIP,$env:GC_OUT)";
     let moved=false;
     try{
-        execFileSync(ps,['-NoProfile','-NonInteractive','-Command',script],{...opts,timeout:60000,env:{...opts.env,GC_ZIP:archive,GC_OUT:tmp}});
+        await extract(ps,['-NoProfile','-NonInteractive','-Command',script],{timeout:60000,windowsHide:true,env:{...process.env,GC_ZIP:archive,GC_OUT:tmp}});
         let src=tmp;
         if(!fs.existsSync(path.join(src,'SHA256SUMS.txt'))){
             const names=fs.readdirSync(tmp);if(names.length!==1)throw Error('Неверная структура архива.');
@@ -72,7 +65,7 @@ function archiveInstall(archive:string,digest:string,tag:string){
         const dst=paths(home,tag);
         if(!fs.existsSync(dst)){fs.renameSync(src,dst);moved=src===tmp}
         else if(hash(path.join(dst,'SHA256SUMS.txt'))!==hash(path.join(src,'SHA256SUMS.txt')))throw Error('Папка этой версии уже занята.');
-        switchVersion(tag);return dst;
+        verify(dst);return dst;
     }finally{
         // Clean only the stage created by this call, including an empty ZIP wrapper.
         if(!moved&&path.dirname(tmp)===home&&path.basename(tmp).startsWith('stage-')){
@@ -125,7 +118,7 @@ function identity(file:string){
 function state(){
     if(!fs.existsSync(stateFile))return {active:'base',previous:null};
     const s=JSON.parse(fs.readFileSync(stateFile,'utf8'));
-    if(![s.active,s.previous].every(v=>typeof v==='string'&&(v==='base'||stable(v))))throw Error('Некорректная запись версии.');
+    if(![s.active,s.previous].every(v=>typeof v==='string'&&(v==='base'||releases.validTag(v))))throw Error('Некорректная запись версии.');
     return s;
 }
 function versionDir(v:string){return v==='base'?root:paths(path.join(root,'versions'),v)}
@@ -164,6 +157,7 @@ function switchVersion(next:string){
             const expected=old.markerHash||(fs.existsSync(source)?hash(source):null);
             const actual=crypto.hash('sha256',before);
             const priorRC=prev==='base'&&[
+                '4cd05c40a1e52356cf9ad5c575e115855b8750858f51502c9f2cafb8063c6c8b',
                 'c56a1151600c52a3175072ffb5a1b10591798cd26081ece15ca4c2f2a6d1e8d2',
                 'fc57cd7e18b62e0c4aac466bd6ca3716832020258f3d0b581c0764597fe46fdc',
                 'e6c2fd8c46f17f48938db3c25cb4701c433bfcecac8728992982985d4fc96c03'
@@ -196,38 +190,97 @@ function switchVersion(next:string){
     }
     if(change.profile)console.error('Сохранена отдельная копия профиля 0.5.1 · '+snapshot(change.profile,'legacy'));
 }
-function update(){
-    try{
-       const tag=latest(),version=state().active;
-       if(tag&&!newer(tag,version==='base'?current:version)){console.error('Уже установлена актуальная версия.');return}
-    }catch{ /* GH CLI can still check for a release without a Git client. */ }
-    // GitHub CLI handles its own login. No account password, Git credentials
-    // or API keys pass through the mod.
-    const gh=(args:string[],timeout=20000)=>execFileSync('gh.exe',args,{...opts,timeout});
-    const privateRepo=JSON.parse(gh(['api','repos/'+repo,'--jq','{id:.id,private:.private}']));
-    if(!privateRepo.private||privateRepo.id!==1502410204)throw Error('Недоступен исходный приватный репозиторий.');
-    const release=JSON.parse(gh(['api','repos/'+repo+'/releases/latest']));
-    const tag=release.tag_name;
-    if(!stable(tag)||release.draft||release.prerelease)throw Error('Нет стабильной версии.');
-    const previous=state().active;
-    if(!newer(tag,previous==='base'?current:previous)){console.error('Уже установлена актуальная версия.');return}
-    const name='Geoplanetical-Coop-'+tag.slice(1)+'-win64.zip';
-    const item=release.assets.find((a:any)=>a.name===name);
-    if(!item?.digest)throw Error('Нет подтверждённой контрольной суммы релиза.');
+const settingsFile=()=>path.join(folder(),'updates.json');
+function preferences(){
+    if(fs.existsSync(settingsFile())){
+        try{
+            const saved=JSON.parse(fs.readFileSync(settingsFile(),'utf8'));
+            if(typeof saved.enabled==='boolean'&&['stable','preview'].includes(saved.channel))return {enabled:saved.enabled,channel:saved.channel};
+        }catch{}
+        report('settings','Повреждены настройки обновления. Проверка при запуске отключена.');
+        return {enabled:false,channel:'stable'};
+    }
+    // A previous opt-in applied only to stable releases. New preview builds
+    // follow the preview channel until the player chooses a different one.
+    return {enabled:true,channel:versionName(state().active).includes('-rc.')&&!fs.existsSync(path.join(folder(),'auto-check'))?'preview':'stable'};
+}
+function preference(value:any){
+    if(typeof value?.enabled!=='boolean'||!['stable','preview'].includes(value.channel))throw Error('Неизвестный канал обновлений.');
+    fs.mkdirSync(folder(),{recursive:true});
+    replaceFile(settingsFile(),JSON.stringify({enabled:value.enabled,channel:value.channel}));
+}
+function versionName(version:string){
+    return version==='base'?baseVersion:version?.slice(1)||'';
+}
+function unchanged(active:string){
+    if(state().active!==active)throw Error('Активная версия изменилась. Перезапустите лаунчер.');
+}
+async function stage(active:string,item:any,progress:(n:number)=>void){
+    unchanged(active);
+    if(!releases.newer(item.tag,versionName(active)))throw Error('Обновление устарело.');
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'coop-update-'));
     try{
-        gh(['release','download',tag,'--repo',repo,'--pattern',name,'--dir',dir],180000);
-        archiveInstall(path.join(dir,name),item.digest,tag);
-        console.error('Установлено '+tag+'. Предыдущая версия сохранена. Запустите мод снова.');
-    }finally{fs.rmSync(dir,{recursive:true,force:true})}
+        const zip=path.join(dir,item.name);
+        await releases.download(item,zip,progress);
+        progress(-1);
+        unchanged(active);
+        await stageArchive(zip,item.digest,item.tag);
+    }finally{
+        try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})}catch{report('update','Не удалён временный архив.')}
+    }
 }
-function start(args:string[]){
+function checkSwitch(active:string,tag:string){
+    unchanged(active);
+    verify(versionDir(active));
+    verify(versionDir(tag));
+    if(fs.existsSync(marker())&&hash(marker())!==hash(path.join(versionDir(active),'mod','mod.json'))){
+        throw Error('Запись активного мода была изменена. Проверьте её перед обновлением.');
+    }
+}
+function interactive(send:any,ready:any,restart:any,testing=false){
+    const {active,previous}=state();
+    if(active!==(delegated?path.basename(local):'base'))throw Error('Запустите мод из основной папки.');
+    return require('./updater.cts').controller({
+        current,previous:versionName(previous),send,
+        read:()=>testing?{channel:'stable',enabled:false}:preferences(),
+        write:preference,latest:releases.latest,newer:releases.newer,ready,
+        stage:(item:any,progress:any)=>stage(active,item,progress),
+        activate:async(tag:string)=>{
+            checkSwitch(active,tag);
+            await restart(()=>{
+                unchanged(active);
+                switchVersion(tag);
+            });
+        }
+    });
+}
+async function update(args:string[],active:string){
+    const channel=args.includes('--preview')?'preview':args.includes('--stable')?'stable':preferences().channel;
+    const release=await releases.latest(channel);
+    console.error('Канал · '+(channel==='preview'?'стабильные и тестовые':'стабильные')+' · '+(release?.tag||'нет выпусков'));
+    if(!args.includes('--update'))return;
+    if(!release||!releases.newer(release.tag,versionName(active))){
+        console.error('В этом канале нет более новой версии.');return;
+    }
+    const desktop=require('./desktop.cts');
+    desktop.ensureClosed();
+    let last=-1;
+    await stage(active,release,n=>{
+        if(n<0)console.error('Проверка и распаковка…');
+        else if(n===100||n>=last+10){console.error('Загрузка · '+n+'%');last=n}
+    });
+    desktop.ensureClosed();
+    unchanged(active);
+    switchVersion(release.tag);
+    console.error('Установлено '+release.tag+'. Предыдущая версия сохранена. Запустите мод снова.');
+}
+async function start(args:string[]){
     recover();
     const active=state().active;
     if(args.includes('--verify')){
         let failed=false;
         for(const v of active==='base'?['base']:['base',active]){
-            const label=(v==='base'?'База '+current:v)+(active===v?' (активна)':'');
+            const label=(v==='base'?'База '+baseVersion:v)+(active===v?' (активна)':'');
             try{
                 const count=verify(versionDir(v));
                 console.error(label+' · '+(count?'Проверено файлов · '+count:'рабочая копия без ведомости'));
@@ -237,36 +290,26 @@ function start(args:string[]){
         return true;
     }
     verify();
-    if(args.includes('--update')){update();return true}
+    if(args.includes('--update')||args.includes('--check')){await update(args,active);return true}
     if(args.includes('--rollback')){
+        require('./desktop.cts').ensureClosed();
         const before=state().previous;if(!before)throw Error('Предыдущей установки нет.');
         switchVersion(before);console.error('Возвращена предыдущая версия.');return true;
     }
-    if(args.includes('--check')){
-        const tag=latest();console.error('Последний стабильный релиз · '+(tag||'не найден'));return true;
+    if(delegated){
+        if(!args.includes('--here')||active!==path.basename(local)||'v'+current!==active)throw Error('Запустите мод из основной папки.');
+        return false;
     }
-    if(!args.includes('--here')&&active!=='base'){
+    if(active!=='base'){
         const service=args.find(flag=>['--compatibility','--server','--relay','--import'].includes(flag));
         if(service&&active.startsWith('v0.'))throw Error('Версия '+active+' не поддерживает '+service+'. Игра не запускалась.');
         const dir=versionDir(active);
         try{verify(dir)}catch(e:any){throw Error('Повреждена активная версия '+active+'. Используйте --rollback. '+e.message)}
         const child=spawnSync(path.join(dir,'Geoplanetical-Coop.exe'),['--here',...args],{cwd:dir,stdio:['ignore','ignore','inherit'],windowsHide:true});
+        if(child.status===75)process.exit(75);
         if(child.status!==0)throw Error('Обновлённый мод не запустился. Для возврата используйте --rollback.');
         return true;
     }
     return false;
 }
-function automatic(notify:any){
-    if(!fs.existsSync(path.join(folder(),'auto-check')))return;
-    const cp=require('node:child_process').execFile;
-    cp('git.exe',['ls-remote','--tags','--refs','https://github.com/'+repo+'.git'],opts,(err:any,text:string)=>{
-        if(err)return;
-        const tags=text.trim().split(/\r?\n/).map(s=>s.split('/').pop()).filter(stable);
-        if(tags.some(tag=>newer(tag,current)))notify({kind:'note',text:'В приватном GitHub доступно обновление. Закройте игру и запустите «Обновить.cmd».'});
-    });
-}
-function preference(value:boolean){
-    fs.mkdirSync(folder(),{recursive:true});const f=path.join(folder(),'auto-check');
-    if(value)fs.writeFileSync(f,'on');else if(fs.existsSync(f))fs.unlinkSync(f);
-}
-module.exports={start,automatic,preference,verify,newer,report,archiveInstall};
+module.exports={start,interactive,verify,report,stageArchive};

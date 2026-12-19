@@ -47,7 +47,8 @@ function install(){
   if (marker.version !== expected.version) {
     // Only exact stock markers from prior releases may be replaced.
     const hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
-    if (!['c56a1151600c52a3175072ffb5a1b10591798cd26081ece15ca4c2f2a6d1e8d2',
+    if (!['4cd05c40a1e52356cf9ad5c575e115855b8750858f51502c9f2cafb8063c6c8b',
+          'c56a1151600c52a3175072ffb5a1b10591798cd26081ece15ca4c2f2a6d1e8d2',
           'fc57cd7e18b62e0c4aac466bd6ca3716832020258f3d0b581c0764597fe46fdc',
           'e6c2fd8c46f17f48938db3c25cb4701c433bfcecac8728992982985d4fc96c03',
           '1b0d686a81e4929153e547a4e5e0a30f6dc969cd9e9a313d5a3eaadf830ffe84',
@@ -164,4 +165,4 @@ async function launch(game:string,testing=false){
   }
   try{return await connect()}catch(e){if(!closed&&child.exitCode===null)child.kill();throw e}
 }
-module.exports={launch,locate,install,wait,vanilla};
+module.exports={launch,locate,install,wait,vanilla,ensureClosed};

@@ -185,7 +185,7 @@ function managedRoom(game:string,transport:any,deliver:any,loader=nativeApi,opti
     if(m.kind==='host'||m.kind==='join')reset();
     base.input(m);
   }
-  return {...base,input:(m:any)=>{void route(m).catch((e:any)=>{reset();note(e.message)})},
+  return {...base,idle:()=>base.idle()&&!connecting&&!dialing,input:(m:any)=>{void route(m).catch((e:any)=>{reset();note(e.message)})},
     network:(e:any)=>{
       if(e.ev==='host'&&link&&whitelist.length){
         link.accept(whitelist,e.address);

@@ -5,7 +5,7 @@ const wire=require('./wire.js');
 const readline=require('node:readline');
 const maintenance=require('./maintenance.cts');
 const testing=process.argv.includes('--selftest');
-let quit=false;
+let quit=false,restartRequested=false,restartFailed=false;
 async function main(){
  // Resolve before delegation, since the selected launcher changes its working directory.
  for(const flag of ['--server','--relay','--import','--game']){
@@ -16,7 +16,7 @@ async function main(){
     process.argv[at+1]=path.resolve(__dirname,'..',file);
     if((flag==='--server'||flag==='--relay')&&!process.argv.includes('--here'))console.error('Настройки '+flag+' · '+process.argv[at+1]);
  }
- if(maintenance.start(process.argv.slice(2)))return;
+ if(await maintenance.start(process.argv.slice(2)))return;
  if(process.argv.includes('--relay'))return require('./server.cts').relay();
  if(process.argv.includes('--import')){
     const filename=process.argv[process.argv.indexOf('--import')+1];
@@ -56,7 +56,7 @@ async function main(){
  const input=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
  const close=()=>{if(quit)return;quit=true;room?.close();input.close();process.stdin.pause()};
  try{
-   page.onClose(()=>{close();if(!testing)process.exit(0)});
+   page.onClose(close);
    for(let i=0;;i++){
      if((await page.evaluate('!!globalThis.__geo?.ui && !!document.body')).value)break;
      if(i>=199)throw Error('Игра не успела подготовить интерфейс мультиплеера. Закройте игру и повторите запуск.');
@@ -72,6 +72,33 @@ async function main(){
    const read=(name:string)=>fs.readFileSync(path.join(__dirname,name),'utf8');
    const profile=require('./profile.cts').profile(path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop'));
    room=managedRoom(game,transport,send,undefined,{profile,mods,scanInterface:testing?'127.0.0.1':undefined});
+   const menu="typeof window.__geo?.getSim==='function' && !window.__geo.getSim() && !!document.querySelector('#screen-menu.active.revealed:not([inert])')";
+   const busy=()=>Error('Выйдите из комнаты и вернитесь в главное меню для обновления.');
+   async function ready(){
+      if(quit||!room.idle()||!(await page.evaluate(menu)).value||!room.idle())throw busy();
+   }
+   let closingForUpdate=false;
+   async function restart(commit:()=>void){
+      await outbox;
+      if(quit||!room.idle())throw busy();
+      closingForUpdate=true;
+      try{
+         // The last menu check and window.close run in one renderer task.
+         // A cancelled or timed-out close must never forcibly end the game.
+         const result=await page.evaluate('(()=>{if(!('+menu+'))return false;window.close();return true})()')
+            .catch((e:any)=>{if(!quit&&!page.closed())throw e;return {value:true}});
+         if(!result.value)throw busy();
+         for(let i=0;!page.closed()&&i<100;i++)await d.wait(150);
+         if(!page.closed())throw Error('Игра не закрылась. Повторите обновление из главного меню.');
+         d.ensureClosed();
+         commit();
+         restartRequested=true;
+      }catch(e:any){
+         if(page.closed()||quit){console.error('Не удалось завершить установку. Запустите лаунчер снова.');restartFailed=true}
+         throw e;
+      }finally{closingForUpdate=false}
+   }
+   const updater=maintenance.interactive(send,ready,restart,testing);
    page.receive((part:string)=>{
      if(!part||!['0','1'].includes(part[0]))return;
      chunks+=part.slice(1);
@@ -80,7 +107,7 @@ async function main(){
      const data=chunks;chunks='';
      try{
         const packet=wire.unpack(data);
-        if(packet.kind==='update-settings'){maintenance.preference(packet.enabled);if(packet.enabled)maintenance.automatic(send);return}
+        if(quit||closingForUpdate||updater.input(packet))return;
         room.input(packet)
      }catch(e:any){console.error(String(e.message).slice(0,120))}
    });
@@ -90,16 +117,17 @@ async function main(){
    if(testing)await page.evaluate("localStorage.setItem('gc.lang','ru')");
    await page.mount(program);
    send({kind:'recent',items:room.history()});
-   if(!testing)maintenance.automatic(send);
+   updater.init();
    console.error('В окне игры нажмите «Мультиплеер».');
    if(testing)await require(process.argv.includes('--guest')?'../tests/guest.cts':'../tests/live.cts').check(page,game);
-   else while(!page.closed()&&!quit)await d.wait(1200);
+   else while(!page.closed()&&!quit)await d.wait(500);
+   await updater.settled();
  }finally{close();if(testing)await page.finish()}
  if(testing&&process.argv.includes('--guest')&&process.argv.includes('--personal')){
    await require('../tests/solo.cts').reload(game,process.argv.includes('--opposition')?'KPRF':'ER');
  }
 }
-main().then(()=>process.exit(0)).catch((e:any)=>{
-   const why=String(e.message||e).includes('gh.exe')?'Для установки обновлений нужен GitHub CLI с доступом к приватному репозиторию.':String(e.message||e).slice(0,560);
+main().then(()=>process.exit(restartRequested?75:restartFailed?1:0)).catch((e:any)=>{
+   const why=String(e.message||e).slice(0,560);
    if(!testing)maintenance.report('launcher',why);
    console.error('Ошибка:',why);process.exit(1)});

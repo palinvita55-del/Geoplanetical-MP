@@ -70,7 +70,7 @@ async function check(page:any,game:string){
    assert.ok(await evalUi('return $.querySelector("#room-window").hidden && !!localStorage.getItem("geoplanetical-coop.position.v1")'));
    await evalUi('$.querySelector("#tab").click()');
    await wait(200);
-   await evalUi('const s=$.querySelector("select");s.value="127.0.0.1";s.dispatchEvent(new Event("change"))');
+   await evalUi('const s=$.querySelector("#adapter");s.value="127.0.0.1";s.dispatchEvent(new Event("change"))');
    await capture('connect');
    await evalUi('btn("Открыть сессию").click()');
    await until('$.querySelectorAll("code").length===2','LAN listening',18);
