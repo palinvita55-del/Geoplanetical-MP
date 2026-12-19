@@ -20,7 +20,8 @@ function connectGamePort({room, output, display, notice, onResult}) {
 
     function forward(link, command, payload, original = null) {
         const requestId = ++sequence;
-        link.calls.set(requestId, {command, original,at:Date.now(),method:payload?.methodId,note:payload?.note});
+        link.calls.set(requestId, {command, original, at:Date.now(), method:payload?.methodId,
+            note:payload?.note, replyTo:payload?.replyTo});
         output({kind: 'game', msg: {command, requestId, payload}});
     }
 
@@ -42,7 +43,8 @@ function connectGamePort({room, output, display, notice, onResult}) {
         if (input.sessionEpoch != null) link.epoch = input.sessionEpoch;
         if (command === 'session.shutdown') {
             deliver(link, requestId, {closed: true});
-            if (state.live && state.link) forward(link, command, {});
+            // The room remembers a guest's exit until the host confirms it.
+            if (state.live && (guest || state.link)) forward(link, command, {});
             release(link);
             return;
         }
@@ -69,9 +71,13 @@ function connectGamePort({room, output, display, notice, onResult}) {
         if (command === 'domain.call' && args.methodId === 'proposePeace') {
             if(state.peaceNote)args={...args,note:state.peaceNote};
             const other = String(args.args?.[0]);
-            if (link.revision?.country === other) {
+            const draft = link.revision;
+            if (draft && (!draft.dialog || draft.dialog !== window.__geo?.ui?._peaceDeal ||
+                draft.dialog.key !== other || draft.country !== other)) link.revision = null;
+            if (link.revision) {
+                // A vote or a validation error may require the same counteroffer
+                // to be submitted again while the original is still pending.
                 args = {...args, replyTo: link.revision.id};
-                link.revision = null;
             }
         }
         forward(link, command, args, requestId);
@@ -126,9 +132,15 @@ function connectGamePort({room, output, display, notice, onResult}) {
         }
         const body = message.payload;
         const status = (heartbeat || ticket.command === 'clock.setSpeed') ? body : body?.status;
+        if (message.ok && ticket.method === 'proposePeace' && body?.result?.pending) {
+            if (ticket.replyTo && ticket.replyTo === link.revision?.id) link.revision = null;
+            if (ticket.note === room().peaceNote) room().peaceNote = '';
+        }
         if (status?.coop) {
             const {views, delta, ...brief} = status;
             link.last = {...brief, changed: false, delta: null};
+            if (link.revision && Array.isArray(status.coop.offers) &&
+                !status.coop.offers.some(card => card.received && card.id === link.revision.id)) link.revision = null;
             display(status.coop);
         }
         if (!message.ok) notice(message.error?.message || 'Ведущий отклонил действие.');
@@ -139,7 +151,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
         } else {
             link.port.postMessage({...message, requestId: ticket.original});
         }
-        if(ticket.method==='proposePeace'&&ticket.note===room().peaceNote&&body?.result?.pending)room().peaceNote='';
+        if (ticket.method === 'declareWarPlan' && body?.coopWarNotice) notice(body.coopWarNotice);
         if (body?.result) onResult(ticket.command, body.result);
     }
 
@@ -156,7 +168,8 @@ function connectGamePort({room, output, display, notice, onResult}) {
                     else deliver(current,ticket.original,null,'Ответ потерян. Проверьте результат команды.');
                 }
             }
-            current.deciding=false;current.nextSync=0;
+            current.deciding=[...current.calls.values()].some(ticket=>ticket.command==='coop.answer');
+            current.nextSync=0;
         },
         listen(enable) {
             if (listening === enable) return;
@@ -175,11 +188,15 @@ function connectGamePort({room, output, display, notice, onResult}) {
         async counter(card) {
             const link = current;
             if (!link || link.deciding || !room().link) return;
-            link.revision = {id: card.id, country: card.from};
+            const draft = {id: card.id, country: card.from, dialog: null};
+            link.revision = draft;
             try {
                 await window.__geo.ui.openPeaceDeal(card.from);
-                if (window.__geo.ui._peaceDeal?.key !== card.from) throw Error();
+                if (current !== link || link.revision !== draft) return;
+                draft.dialog = window.__geo.ui._peaceDeal;
+                if (draft.dialog?.key !== card.from) throw Error();
             } catch {
+                if (current !== link || link.revision !== draft) return;
                 link.revision = null;
                 notice('Переговоры сейчас недоступны. Проверьте полномочия и состояние войны.');
             }

@@ -158,8 +158,8 @@ async function check(page:any,game:string){
      }
      const kept=await names();
      log('rotation',kept,await evalUi('return JSON.parse(localStorage.getItem("geoplanetical-coop.backups.v5")).slots?.length'));
-     assert.ok(kept.length===3&&kept.every((id:string)=>id.startsWith('Coop-D')&&id!==first));
-     log('PASS three most recent host backups');
+     assert.ok(kept.length===4&&kept.includes(first)&&kept.every((id:string)=>id.startsWith('Coop-D')));
+     log('PASS manual host backups excluded from rotation');
    }
    const offer=await request('domain.call',{methodId:'proposePeace',args:['643',[]]});assert.ok(offer.result?.pending);
    await until('!!btn("Принять")','peace card visible',50);

@@ -49,7 +49,7 @@ async function check(page:any,game:string){
    const {address,code}=latest.invite;
    assert.match(code,/^[0-9A-F]{32}$/);assert.equal(address,'127.0.0.1:41941');
    if(observer){
-     await evalUi('$.querySelector("#tab").click();btn("Войти").click()');
+     await evalUi('$.querySelector("#tab").click();btn("Войти").click();$.querySelector("#lan-search").click()');
      await until('!!$.querySelector(".servers .server:enabled")','visible LAN server',15);
      await evalUi('$.querySelector(".servers .server").click();const pass=$.querySelector("#join-password");pass.value="тест";pass.dispatchEvent(new Event("input"));const user=$.querySelector("#nick");user.value="Гость";user.dispatchEvent(new Event("input"));btn("Подключиться").click()');
    }else if(party==='KPRF'){

@@ -5,21 +5,63 @@ const valid=(s:any)=>typeof s==='string' && /^[a-f0-9]{40}$/.test(s);
 const createId=()=>crypto.randomBytes(20).toString('hex');
 function profile(folder?:string) {
     const file=folder && path.join(folder,'network-v5.json');
-    let data:any={};
-    try{
-       if(file && fs.statSync(file).size<2*1024*1024)data=JSON.parse(fs.readFileSync(file,'utf8'));
-    }catch{}
-    if(!valid(data?.identity))data={identity:createId()};
-    if(!Array.isArray(data.recent))data.recent=[];
-    if(!Array.isArray(data.campaigns))data.campaigns=[];
+    const backup=file?file+'.bak':'',limit=2*1024*1024;
+    let data:any,previous:string|undefined,readOnly=false;
+    function read(name:string){
+       if(fs.statSync(name).size>=limit)throw Error('размер профиля достиг 2 МиБ');
+       const text=fs.readFileSync(name,'utf8');
+       let value;
+       try{value=JSON.parse(text.replace(/^\uFEFF/,''))}catch{throw Error('повреждён JSON')}
+       if(!valid(value?.identity))throw Error('неверный идентификатор игрока');
+       const rows=(a:any)=>Array.isArray(a)&&a.every(r=>r&&typeof r==='object'&&!Array.isArray(r));
+       if(value.recent!==undefined&&!rows(value.recent)||value.campaigns!==undefined&&
+           (!rows(value.campaigns)||!value.campaigns.every((c:any)=>rows(c.rows))))throw Error('повреждена история профиля');
+       return {text,value};
+    }
+    if(file){
+       try{
+          const current=read(file);
+          data=current.value;previous=current.text;
+       }catch(error:any){
+          const absent=error.code==='ENOENT';
+          try{
+             data=read(backup).value;
+             readOnly=!absent;
+             console.error('Не удалось открыть '+file+' ('+(error.code||error.message)+'). Используется '+backup+
+               (readOnly?'. Изменения профиля не записываются. Сохраните исходный файл и восстановите его из копии.':'. Восстанавливаем отсутствующий профиль.'));
+          }catch(other:any){
+             if(!absent||other.code!=='ENOENT')throw Error('Не удалось открыть '+file+' ('+(error.code||error.message)+
+               '). Резервная копия недоступна ('+(other.code||other.message)+'). Файлы не изменены. Проверьте доступ или восстановите профиль.');
+          }
+       }
+    }
+    data??={identity:createId()};
+    data.recent??=[];
+    data.campaigns??=[];
+    function write(name:string,text:string){
+       const tmp=name+'.'+crypto.randomUUID()+'.tmp';
+       try{
+          fs.writeFileSync(tmp,text,{flag:'wx',mode:0o600});
+          fs.renameSync(tmp,name);
+       }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
+    }
     function flush(){
-       if(!file)return;
+       if(!file||readOnly)return;
        try{
          fs.mkdirSync(folder,{recursive:true});
-         const tmp=file+'.'+process.pid+'.tmp';
-         fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600});
-         fs.renameSync(tmp,file);
-       }catch{console.error('Не удалось записать профиль мультиплеера.')}
+         const next=JSON.stringify(data);
+         if(Buffer.byteLength(next)>=limit)throw Error('размер профиля достиг 2 МиБ');
+         if(previous===next)return;
+         if(previous!==undefined){
+            if(read(file).text!==previous)throw Error('профиль изменён другим процессом');
+            write(backup,previous);
+            write(file,next);
+         }else{
+            fs.writeFileSync(file,next,{flag:'wx',mode:0o600});
+         }
+         previous=next;
+         if(!fs.existsSync(backup))write(backup,next);
+       }catch(error:any){console.error('Не удалось записать профиль мультиплеера. '+(error.code||error.message))}
     }
     function history(){
        return data.recent.map((r:any)=>({address:r.address,title:r.title,locked:r.locked,
@@ -63,16 +105,22 @@ function profile(folder?:string) {
        const rows=(choices.find((c:any)=>c.date===meta.realDate)||choices[0])?.rows||[];
        return rows.map((r:any)=>r.observer?{identity:r.identity,name:r.name,observer:true,host:false}:r);
     }
-    flush();
+    if(previous===undefined)flush();
+    else if(!fs.existsSync(backup)){
+       try{write(backup,previous)}
+       catch(error:any){console.error('Не удалось создать резервную копию профиля. '+(error.code||error.message))}
+    }
     function favorite(address:string){
        const row=prior(address);if(row){row.favorite=!row.favorite;flush()}
     }
     function refresh(items:any[]){
        // A discovered endpoint may only replace the address for the same invitation.
+       let changed=false;
        for(const entry of data.recent){
           const updated=items.find((i:any)=>i.code===entry.code&&i.compatible&&i.title===entry.title);
-          if(updated&&updated.address!==entry.address&&!prior(updated.address)){entry.address=updated.address;flush()}
+          if(updated&&updated.address!==entry.address&&!prior(updated.address)){entry.address=updated.address;changed=true}
        }
+       if(changed)flush();
     }
     return {folder,favorite,refresh,identity:data.identity,history,prior,joined,role,leave,save,restore,
       clear:()=>{data.recent=data.recent.filter((r:any)=>r.favorite);flush()}};

@@ -26,7 +26,7 @@ function createLobby(seats:Map<string,any>, now = Date.now) {
     }
     function snapshot() {
         const people = [...seats.values()].map(s => ({
-            id:s.id, name:s.name, online:s.online,waiting:!!s.waiting,trusted:!!s.trusted,confirmed:s.confirmed, key:s.key, party:s.party,
+            id:s.id, name:s.name, online:s.online,waiting:!!s.waiting,trusted:!!s.trusted,confirmed:s.confirmed,confirmedId:s.confirmedId?.slice(0,10), key:s.key, party:s.party,
             choice:s.choice ? {...s.choice} : null, ready:!!s.ready, observer:!!(s.observer||s.choice?.observer),
             inGame:!!(s.key||s.observer), returning:!!s.reopen, ping:s.ping, lag:s.lag||0
         }));

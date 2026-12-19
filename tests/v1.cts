@@ -113,3 +113,72 @@ test('checkpoint reassembly, missing chunk, incremental reuse, pin, export, corr
     fs.writeFileSync(path.join(temp,'b','checkpoints-v1',m.parts[1].hash+'.bin'),'bad');
     assert.throws(()=>b.load(id));assert.throws(()=>b.read('../test'));
 });
+
+test('a live preview grants no access, and a changed audience blocks pending coordinates',()=>{
+    const {b,l,people:[a,p,q,r]}=setup();
+    b.setLive(true);
+    delete r.key;delete r.party;
+    r.choice={key:'643',party:'ER'};
+    assert.ok(b.chat(r,{channel:'party',text:'not seated'},l));
+    const audience=[a.id,p.id];
+    const marker={type:'pin',channel:'party',points:[[30,22,4]],audience};
+    b.transmit(a,marker);
+    assert.equal(p.received.length,1);
+    assert.equal(r.received.length,0);
+    q.party='ER';
+    b.transmit(a,{...marker,type:'cursor'});
+    assert.equal(q.received.length,0);
+    assert.ok(b.chat(a,{channel:'party',text:'location',audience,point:[30,22,4]},l));
+    assert.equal(l.history().length,0);
+    assert.equal(b.chat(a,{channel:'party',text:'updated',audience:[...audience,q.id]},l),undefined);
+    assert.equal(q.received.at(-1).row.teamKey,'643');
+    assert.equal(q.received.at(-1).row.partyId,'ER');
+});
+
+test('a new campaign clears standby consent, in-flight copies, votes and shared pins',()=>{
+    const {b,l,people:[a,p]}=setup();
+    b.setLive(true);
+    b.rules.standby=p.id;
+    Object.assign(p,{trusted:true,confirmed:2,confirmedId:'a'.repeat(64),replica:{id:'b'}});
+    b.transmit(a,{channel:'country',type:'pin',points:[[30,22,4]]});
+    assert.equal(b.state(p).markers.length,1);
+    b.action(a,{action:'consent',treaty:true},l);
+    const grant=b.begin(a,'domain.call',{methodId:'proposePeace',args:['804',[]]});
+    assert.ok(grant.voting);
+    assert.equal(b.state(p).votes.length,1);
+    b.clearRound();
+    assert.equal(b.state(p).markers.length,0);
+    assert.equal(b.state(p).votes.length,0);
+    assert.equal(b.rules.standby,'');
+    assert.equal(p.trusted,false);
+    assert.equal(p.confirmedId,undefined);
+    assert.equal(p.replica,null);
+});
+
+test('a stale sample cannot clear a confirmed map mismatch across different days',()=>{
+    const seat:any={online:true,key:'643'};
+    const frame=(day:number,owner='643')=>{
+        const packet:any={coop:{},views:{
+            shell:{day,playerKey:seat.key,wars:[]},
+            'player.control':{countryKey:seat.key,partyId:'ER'},
+            'globe.structure':{provinces:[{id:1,countryKey:owner}]}
+        }};
+        sync.filterViews(seat,packet);
+        return packet.coop.stamp;
+    };
+    const mismatch=(day:number,stamp:number)=>({day,stamp,parts:{
+        'территории':{hash:(seat.parts['территории'].hash^1)>>>0}
+    }});
+    const old=frame(1);
+    assert.equal(sync.check(seat,mismatch(1,old),1).repair,false);
+    const revision=frame(2);
+    assert.notEqual(revision,old);
+    assert.equal(sync.check(seat,{day:1,stamp:old,parts:seat.parts},2).repair,false);
+    const repair=sync.check(seat,mismatch(2,revision),2);
+    assert.deepEqual(repair.views,['globe.structure']);
+    sync.repaired(seat,repair.views);
+    assert.deepEqual(seat.errors,[]);
+    assert.equal(sync.check(seat,mismatch(2,revision),2).repair,false);
+    const changed=frame(3,'804');
+    assert.equal(sync.check(seat,mismatch(3,changed),3).repair,false);
+});

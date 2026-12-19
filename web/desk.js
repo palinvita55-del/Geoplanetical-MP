@@ -1,5 +1,5 @@
 // All secondary tools use the existing window. No extra permanent HUD.
-function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,layout,chat,viewer,selector,map,details,hide,notes,tab}){
+function commandDesk({el,node,btn,line,send,announce,room,content,pane,layout,chat,viewer,selector,map,details,notes,tab,countryName,describe}){
     const labels={finance:'Экономика',defence:'Оборона',foreign:'Дипломатия',party:'Партия',building:'Строительство',domestic:'Внутренние дела'};
     const nav=node('nav'),body=node('div','','gc-desk');
     nav.id='gc-nav';body.id='gc-body';
@@ -36,7 +36,7 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         page=p;render();pane.scrollTop=0;layout();
         if(p==='archive')save('list');
         if(p==='network')say('log');
-        if(!p)chat.read();
+        if(!p)chat.read();else chat.release();
     };
     function rules(b){
         const r={...b.rules};
@@ -77,16 +77,19 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
             const p=people().find(p=>p.id===role.id),key=p?.key||p?.choice?.key;
             if(!key)continue;
             const set=new Set(role.rights);
-            const card=group(p.name+' · '+(selector.countries.get(key)?.name||key)+(role.leader?' · руководитель':''),node('small',(p.party||p.choice?.party)+(p.panel||role.panel?' · '+(p.panel||role.panel):'')));
+            const card=group(p.name+' · '+(selector.countries.get(key)?.name||key)+(role.leader?' · руководитель':''),node('small',(p.party||p.choice?.party)+(p.panel||role.panel?' · Последний запрос · '+(p.panel||role.panel):'')));
             if(admin){
                 const checks=node('div','','gc-checks');
                 for(const [k,title]of Object.entries(labels))checks.append(toggle(title,set.has(k),v=>v?set.add(k):set.delete(k)));
                 card.append(checks,line(btn('Назначить',()=>say('role',{id:p.id,rights:[...set]})),btn('Передать руководство',()=>say('role',{id:p.id,rights:[...set],lead:true}))));
             }else card.append(node('small',role.rights.map(k=>labels[k]).join(' · ')));
         }
-        let text='';
-        const list=group('Общие задачи',line(field('Новая задача','',v=>text=v),btn('Добавить',()=>say('task',{text}))));
-        for(const t of b.tasks)list.append(toggle(t.by+' · '+t.text,t.done,()=>say('task',{id:t.id})));
+        const self=me();
+        if(room().live?self?.key&&self.party:self?.choice?.key){
+            let text='';
+            const list=group('Общие задачи',line(field('Новая задача','',v=>text=v),btn('Добавить',()=>say('task',{text}))));
+            for(const t of b.tasks)list.append(toggle(t.by+' · '+t.text,t.done,()=>say('task',{id:t.id})));
+        }
         group('Журнал изменений',...b.audit.map(r=>node('small',date(r.at)+' · '+r.by+' · '+r.text)));
     }
     function talks(b){
@@ -95,10 +98,15 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         let name='',text='';
         const box=group('Закрытая группа',field('Название','',v=>name=v));
         for(const p of others)box.append(line(toggle(p.name,false,v=>v?ids.add(p.id):ids.delete(p.id)),
-            toggle('Не слышать и скрыть сообщения',chat.muted.has(p.id),v=>v?chat.muted.add(p.id):chat.muted.delete(p.id))));
+            toggle('Не слышать и скрыть сообщения',chat.muted.has(p.id),v=>{chat.setMuted(p.id,v);map.refreshMuted()})));
         box.append(btn('Создать канал',()=>say('group',{text:name,ids:[...ids]})));
         for(const g of b.rooms){
-            const lineRow=line(btn(g.title,()=>{chat.channel.value=g.id;open()}),node('small',g.ids.map(contact).join(', ')));
+            const channelButton=btn('',()=>{
+                if(!Array.from(chat.channel.options).some(o=>!o.disabled&&o.value===g.id))return announce('Этот канал закрыт.');
+                chat.channel.value=g.id;chat.channel.dispatchEvent(new Event('change'));open();
+            });
+            channelButton.textContent=g.title;
+            const lineRow=line(channelButton,node('small',g.ids.map(contact).join(', ')));
             const candidates=others.filter(p=>!g.ids.includes(p.id));
             if(g.owner===room().self&&candidates.length){
                 let id=candidates[0].id;
@@ -108,8 +116,12 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         }
         group('Мирные переговоры',field('Примечание к следующему предложению',room().peaceNote||'',v=>room().peaceNote=v),
             node('small','Используйте обычное окно мирного договора. Примечание увидит другое правительство.'));
-        for(const r of details()?.signed||[])group('Подписан мир · день '+r.day,node('small',r.war+' · '+r.from+' → '+r.to),node('p',r.note||'Без примечания'),node('small',JSON.stringify(r.terms)));
-        const entries=Array.from(chat.channel.options).filter(o=>o.value!=='all');
+        for(const r of details()?.signed||[]){
+            const terms=(r.terms||[]).map(t=>describe(t)).join(', ')||'Мир без дополнительных требований';
+            group('Подписан мир · день '+r.day,node('small',countryName(r.from)+' → '+countryName(r.to)),
+                node('p',terms),node('small',r.note||'Без примечания'));
+        }
+        const entries=Array.from(chat.channel.options).filter(o=>!o.disabled&&o.value!=='all');
         let channel=entries.find(o=>o.value===chat.channel.value)?.value||entries[0]?.value;
         if(channel)group('Письменное соглашение между игроками',node('small','Сохраняется в комнате. Дипломатия игры не изменяется.'),
             line(select(entries.map(o=>[o.value,o.text]),channel,v=>channel=v),field('Условия','',v=>text=v),btn('Предложить',()=>say('pact',{channel,text}))));
@@ -125,7 +137,7 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
             const card=group('Резервный ведущий',line(btn('Сделать копию',()=>save('copy'),'main'),btn('Остановить передачу',()=>save('untrust'))),
                 node('small','Преемнику передаётся полная кампания. После подтверждения остановите старую комнату. Преемник создаёт новую, выбирает копию и приглашает остальных.'));
             for(const p of people().filter(p=>p.online&&p.trusted&&p.key)){
-                card.append(line(node('strong',p.name+(p.id===b.rules.standby?' · резерв':'')),node('small',p.confirmed!=null?'День '+p.confirmed:''),
+                card.append(line(node('strong',p.name+(p.id===b.rules.standby?' · резерв':'')),node('small',p.confirmed!=null?'День '+p.confirmed+(p.confirmedId?' · '+p.confirmedId:''):''),
                     btn('Фоновая копия',()=>save('transfer',{id:p.id})),btn('Передать ведение',()=>{
                         if(confirm('Поставить игру на паузу и передать кампанию игроку '+p.name+'?'))save('transfer',{id:p.id,handoff:true});
                     })));
@@ -135,8 +147,8 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         if(selected)body.append(btn('Отменить восстановление',()=>save('select',{id:''})));
         for(const row of vault){
             if(row.broken){body.append(node('small','Повреждён заголовок копии'));continue}
-            const card=group((row.pinned?'★ ':'')+row.title+' · '+row.gameDate,node('small',date(row.date)+' · день '+row.day),
-                node('p',row.players.map(r=>r.name+' · '+(r.observer?'наблюдатель':r.key+' / '+r.party+(r.lead?' ★':''))).join('   |   ')));
+            const card=group((row.pinned?'★ ':'')+row.title+' · '+row.gameDate,node('small',date(row.date)+' · день '+row.day+' · '+row.id.slice(0,10)),
+                node('p',row.players.map(r=>r.name+' · '+(r.observer?'наблюдатель':countryName(r.key)+' / '+selector.partyName(r.key,r.party)+(r.lead?' ★':''))).join('   |   ')));
             const controls=line(btn(row.pinned?'Открепить':'Закрепить',()=>save('pin',{id:row.id,value:!row.pinned})),
                 btn('Проверить',()=>save('verify',{id:row.id})),btn('Экспорт',()=>save('archive',{id:row.id})));
             if(host()&&!room().live)controls.append(btn(selected===row.id?'Выбрано':'Продолжить',()=>save('select',{id:row.id}),'main'));
@@ -148,7 +160,10 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         const rows=[node('p','Процесс мода · '+(metrics.cpu||0)+'% ядра · '+mb(metrics.rss)+' МБ'),
             node('small','Интерфейс сервера · '+mb(metrics.heap)+' МБ   |   Буферы · '+mb(metrics.buffers)+' МБ   |   Симуляция · '+mb(metrics.simulation)+' МБ'),
             node('small','До сжатия · ↑ '+Math.round((metrics.tx||0)/1024)+' КиБ/с   ↓ '+Math.round((metrics.rx||0)/1024)+' КиБ/с')];
-        for(const p of people().filter(p=>p.id!=='0'))rows.push(node('p',p.name+' · '+(p.ping||'—')+' мс · разброс '+(p.jitter||0)+' мс · разрывов '+(p.lost||0)+' · отстаёт на '+(p.lag||0)+' дн.'+(p.errors?.length?' · Проверяем '+p.errors.join(', '):'')));
+        for(const p of people().filter(p=>p.id!=='0')){
+            const lag=!p.inGame?'':p.observer?' · задержка карты '+(deputy().rules?.delay||0)+' с':' · отстаёт на '+(p.lag||0)+' дн.';
+            rows.push(node('p',p.name+' · '+(p.ping||'—')+' мс · разброс '+(p.jitter||0)+' мс · разрывов '+(p.lost||0)+lag+(p.errors?.length?' · Проверяем '+p.errors.join(', '):'')));
+        }
         if(metrics.restoreSpeed&&host())rows.push(btn('Вернуть скорость '+metrics.restoreSpeed,()=>say('speed')));
         liveData?.replaceChildren(...rows);
     }
@@ -159,7 +174,7 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         body.append(actions);
         const entries=group('Последние команды · до 1000');
         const list=node('div','','gc-list');
-        for(const r of [...log].reverse())list.append(node('small',(r.ok?'✓ ':'× ')+r.day+' · '+r.by+' · '+r.method+' #'+r.requestId+' '+(r.reason||'')));
+        for(const r of [...log].reverse())list.append(node('small',(r.ok?'✓ ':'× ')+(r.round!=null?'Партия '+r.round+' · ':'')+'день '+r.day+' · '+r.by+' · '+r.method+' #'+r.requestId+' '+(r.reason||'')));
         entries.append(list);
         group('Уведомления',...notes.slice(-40).reverse().map(v=>node('small',v)));
     }
@@ -173,20 +188,29 @@ function commandDesk({el,node,btn,line,send,announce,room,header,content,pane,la
         body.hidden=!page;content.hidden=!!page;
         nav.replaceChildren(...tabs.map(([k,label])=>btn(label+(total&&['team','rules'].includes(k)?' ·':''),
             ()=>open(k),'small '+(page===k?'active':'subtle'))));
-        if(!page)return;
         body.replaceChildren();
+        if(!page)return;
         const fn={rules,team:roles,talk:talks,map:()=>map.render(body,tools),watch:()=>viewer.dashboard(body,tools),archive:archives,network}[page];
         if(b.rules||page==='archive')fn?.(b);
     }
+    let pendingUpdate=false,lastContext='';
     function update(){
-        const s=room();
-        if(s.mode!==lastMode){page='';log=[];metrics={};map.reset();lastMode=s.mode}
-        const key=JSON.stringify([s.mode,s.link,s.round,s.live,viewer.active(),s.board,s.people?.map(p=>[p.id,p.waiting,p.key,p.trusted,p.confirmed])]);
-        if(key!==pinSlot){
-            pinSlot=key;
-            if(!page||!['INPUT','SELECT'].includes(el.activeElement?.tagName))render();
-        }
+        const s=room(),self=me();
+        if(s.mode!==lastMode){page='';log=[];metrics={};lastMode=s.mode}
+        const context=JSON.stringify([s.mode,s.self,s.round,s.live,viewer.active(),self?.inGame,self?.waiting,self?.key,self?.party]);
+        const key=JSON.stringify([context,s.link,{...s.board,markers:undefined},
+            details()?.signed?.[0]?.id,s.people?.map(p=>[p.id,p.waiting,p.key,p.party,p.inGame,p.observer,p.trusted,p.confirmed,p.confirmedId])]);
+        pendingUpdate=key!==pinSlot;
+        if(!pendingUpdate)return;
+        // A departed player must not retain an editable panel for the old seat.
+        if(context===lastContext&&page&&body.contains(el.activeElement)&&['INPUT','SELECT'].includes(el.activeElement.tagName))return;
+        pendingUpdate=false;pinSlot=key;lastContext=context;render();
     }
+    // A snapshot received while typing must still appear once editing ends.
+    body.addEventListener('focusout',()=>setTimeout(()=>{
+        if(pendingUpdate&&!body.contains(el.activeElement))update();
+    },0));
+    body.addEventListener('click',()=>{if(pendingUpdate)queueMicrotask(update)});
     function receive(m){
         if(m.kind==='perf'){metrics=m;if(page==='network')stats()}
         if(m.kind==='vault'){vault=m.rows;selected=m.selected;if(page==='archive')render()}

@@ -3,11 +3,18 @@ const fs=require('node:fs'),path=require('node:path'),net=require('node:net');
 const {createInterface}=require('node:readline');
 const {createRoom}=require('./room.cts');
 const {profile}=require('./profile.cts');
-function config(flag:string){
-    const value=process.argv[process.argv.indexOf(flag)+1];
+function config(flag:string,announce=true){
+    const index=process.argv.indexOf(flag);
+    const value=index>=0&&process.argv[index+1];
     if(!value)throw Error('Укажите путь к JSON с настройками.');
-    const data=JSON.parse(fs.readFileSync(value,'utf8').replace(/^\uFEFF/,''));
+    const file=path.resolve(value);
+    if(announce)console.error('Файл настроек '+flag+' · '+file);
+    const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
     if(!net.isIPv4(data.ip)||data.ip==='0.0.0.0')throw Error('Укажите конкретный IPv4 сетевого адаптера.');
+    if(flag==='--server'&&data.stop!==undefined&&typeof data.stop!=='boolean')throw Error('Параметр stop должен быть true или false.');
+    if(flag==='--server'&&data.resume!==undefined&&typeof data.resume!=='boolean'&&
+        !(typeof data.resume==='string'&&/^[a-f0-9]{64}$/.test(data.resume)))
+        throw Error('Параметр resume должен быть true, false или полным идентификатором контрольной точки.');
     return data;
 }
 // Fixed private endpoint, no client-provided destination or anonymous forwarding.
@@ -32,7 +39,8 @@ async function dedicated(game:string){
     require('./sim.cts').check(game);
     const folder=path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop','Server');
     const input=createInterface({input:process.stdin,crlfDelay:Infinity});
-    let id=0,live=false,boot=false,connected=0,day=0,saved=-1,speed=-1,catalog:any,summary:any;
+    let id=0,live=false,day=0,saved=-1,speed=-1,catalog:any,summary:any;
+    let selected='',retryAt=0;
     const pending=new Map();let session:any;
     const transport=(m:any)=>process.stdout.write(JSON.stringify(m)+'\n');
     const request=(command:string,payload:any={})=>new Promise<any>((ok,no)=>{
@@ -41,41 +49,77 @@ async function dedicated(game:string){
         session.input({kind:'game',msg:{requestId,command,payload}});
     });
     const lobby=(action:string,data:any)=>session.input({kind:'lobby',action,...data});
+    function selectCheckpoint(){
+        const store=require('./vault.cts').vault(folder);
+        const auto=cfg.resume===true;
+        for(const item of store.list()){
+            if(!auto&&cfg.resume!==item.id)continue;
+            const label=(item.gameDate||('день '+(item.day??'?')))+' · '+item.id.slice(0,12);
+            // The room validates all eight parts before publishing its selection.
+            // A rejected selection only emits a note, never start a fresh world.
+            selected='';
+            if(!item.broken)session.input({kind:'vault',action:'select',id:item.id});
+            if(selected===item.id)return label;
+            if(!auto)throw Error('Не удалось загрузить указанную контрольную точку · '+label);
+            console.error('Пропущена недоступная контрольная точка · '+label);
+        }
+        throw Error(auto?'Нет целой контрольной точки сервера.':'Указанная контрольная точка сервера не найдена.');
+    }
+    function clock(status:any){
+        if(!Number.isSafeInteger(status?.day)||!Number.isInteger(status.speedIdx))
+            throw Error('Симуляция не подтвердила день и скорость.');
+        day=status.day;speed=status.speedIdx;
+    }
+    async function setSpeed(value:number){
+        if(speed!==value)clock(await request('clock.setSpeed',{speedIdx:value,manual:true}));
+    }
+    async function save(){
+        try{
+            const result=await request('save.snapshot');
+            if(!/^[a-f0-9]{64}$/.test(result?.checkpointId)||!Number.isSafeInteger(result?.day)||result.day<day)
+                throw Error('Архив не подтвердил запись текущего дня.');
+            saved=day=result.day;retryAt=0;
+            console.error((cfg.stop?'SERVER SAVED':'SERVER CHECKPOINT')+' · день '+saved+' · '+result.checkpointId);
+            return true;
+        }catch(e:any){
+            retryAt=Date.now()+10000;
+            console.error('Ошибка сохранения. Пауза, повтор через 10 секунд. '+e.message);
+            await setSpeed(0);
+            return false;
+        }
+    }
     async function launch(){
-        if(boot||!catalog||!summary?.invite)return;
-        boot=true;
+        if(!catalog||!summary?.invite)return;
         const key=String(cfg.country||''),row=catalog.find((p:any)=>p.key===key);
         if(!row)throw Error('В настройках сервера нет доступной страны.');
         const party=cfg.party||row.government,choice={key,party};
         if(!row.parties.includes(party))throw Error('Партия недоступна.');
         lobby('rules',{value:{text:cfg.rules||'',protect:cfg.protect!==false,delay:cfg.delay||0}});
-        if(cfg.resume){
-            const store=require('./vault.cts').vault(folder);
-            const item=store.list().find((r:any)=>!r.broken&&(cfg.resume===true||cfg.resume===r.id));
-            if(!item)throw Error('Нет контрольной точки сервера.');
-            store.load(item.id);
-            session.input({kind:'vault',action:'select',id:item.id});
-        }
+        const restored=cfg.resume?selectCheckpoint():'';
         lobby('pick',choice);lobby('ready',{choice,value:true});lobby('start',{});
+        if(summary.stage!=='loading')throw Error('Не удалось запустить лобби выделенного сервера.');
         const result=await request('session.boot',{playerKey:key,playerControl:{partyId:party},seed:Number(cfg.seed)||424242,viewSubscriptions:[]});
-        day=result.status.day;
-        await request('clock.setSpeed',{speedIdx:0,manual:true});
+        if(!summary.live||summary.stage!=='live'||!result?.status)throw Error('Сервер не подтвердил загрузку кампании.');
+        await setSpeed(0);
         live=true;
+        if(restored){
+            // Restarting a paused server should not rotate out older saves.
+            saved=day;
+            console.error('Кампания восстановлена · '+restored+' · игровой день '+day);
+        }
         console.error('SERVER READY · день '+day+'\n'+summary.invite.combined);
     }
     function receive(m:any){
         if(m.kind==='catalog')catalog=m.items;
-        if(m.kind==='room'){
-            summary=m;
-            connected=m.people.filter((s:any)=>s.id!=='0'&&s.online&&s.key).length;
-        }
+        if(m.kind==='room')summary=m;
+        if(m.kind==='vault')selected=m.selected;
         if(m.kind==='game'&&m.msg.type==='response'){
             const q=pending.get(m.msg.requestId);pending.delete(m.msg.requestId);
             if(q)m.msg.ok?q.ok(m.msg.payload):q.no(Error(m.msg.error.message));
         }
         if(m.kind==='note')console.error(m.text);
     }
-    session=createRoom(game,transport,receive,{profile:profile(folder)});
+    session=createRoom(game,transport,receive,{profile:profile(folder),dedicated:true});
     input.on('line',(line:string)=>session.network(JSON.parse(line)));
     let running=true;input.on('close',()=>running=false);
     session.input({kind:'host',ip:cfg.ip,name:'Сервер',title:cfg.title||'Кампания',limit:8,visible:!!cfg.visible,password:cfg.password||''});
@@ -89,20 +133,18 @@ async function dedicated(game:string){
             }
             if(Date.now()-last>2500){
                 last=Date.now();
-                try{cfg=config('--server')}catch{console.error('Настройки не прочитаны. Сохранены предыдущие значения.')}
-                if(cfg.stop){
-                    await request('save.snapshot');
-                    console.error('SERVER SAVED · день '+day);break;
-                }
-                const value=connected?Math.max(0,Math.min(4,Math.trunc(+cfg.speed||0))):0;
-                if(speed!==value){await request('clock.setSpeed',{speedIdx:value,manual:true});speed=value}
-                if(saved<0||day-saved>=Math.max(1,+cfg.every||7)){
-                    await request('save.snapshot');saved=day;
-                    console.error('SERVER CHECKPOINT · день '+day);
-                }
+                try{cfg=config('--server',false)}catch{console.error('Настройки не прочитаны. Сохранены предыдущие значения.')}
             }
-            const status=await request('clock.pulse',{dtSeconds:.125});
-            day=status.day;
+            session.setStopping(!!cfg.stop);
+            if(cfg.stop||retryAt)await setSpeed(0);
+            if(Date.now()>=retryAt&&(cfg.stop||retryAt||saved<0||day-saved>=Math.max(1,+cfg.every||7))){
+                if(await save()&&cfg.stop)break;
+            }
+            // Room pauses and throttles are applied outside this request loop.
+            // Compare against the actual speed reported by the last pulse.
+            const target=cfg.stop||retryAt?0:Math.max(0,Math.min(4,Math.trunc(+cfg.speed||0)));
+            await setSpeed(Math.min(target,session.dedicatedClock()));
+            clock(await request('clock.pulse',{dtSeconds:speed>0 ? .125 : 0}));
         }
     }finally{session.close();input.close()}
 }

@@ -30,9 +30,9 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     for(const [menu,title,values]of [[size,'Население, млн',[1,10,50,100]],[wealth,'ВВП на душу, тыс.',[5,15,30,50]]]){
         menu.add(new Option(title,'0'));
         for(const n of values)menu.add(new Option('от '+n,n));
-        menu.onchange=()=>fillCountries(self()?.choice?.key);
+        menu.onchange=filterChanged;
     }
-    region.onchange=()=>fillCountries(self()?.choice?.key);
+    region.onchange=filterChanged;
     exclude.placeholder='Исключить · RU, UA или название';
     const available=()=>selector.options(search.value).filter(c=>(!region.value||regions[region.value].split(' ').includes(c.code))&&
         (c.pop||0)>=+size.value&&(!+wealth.value||1000*c.gdp/c.pop>=+wealth.value));
@@ -50,10 +50,12 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     const pick=node('div','','selection');
     const ready=btn('Готов',()=>{
         const me=self();
-        if(me?.choice)say('ready',{choice:me.choice,value:!me.ready});
+        if(!ready.disabled&&matches(me?.choice))say('ready',{choice:me.choice,value:!me.ready});
     },'main fill');
     ready.id='ready';
-    const start=btn('Начать игру',()=>say('start'),'main fill');
+    const start=btn('Начать игру',()=>{
+        if(!start.disabled&&room().canStart&&matches(self()?.choice))say('start');
+    },'main fill');
     start.id='launch';
     const observe=node('input');observe.type='checkbox';observe.id='observer';
     const watching=node('label','','check');
@@ -61,9 +63,8 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     watching.hidden=owner();
     observe.onchange=()=>{
         search.value='';querying=false;
-        ready.disabled=true;observe.disabled=true;
         countries.hidden=parties.hidden=observe.checked;
-        say('pick',{observer:observe.checked});
+        submitChoice({observer:observe.checked});
     };
     pick.append(watching,countries,parties,filters,line(ready,start));
 
@@ -113,6 +114,9 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
 
     function fillCountries(selected) {
         const list=available();
+        // Keep the confirmed choice visible even if a filter excludes it.
+        const current=selector.countries.get(selected);
+        if(current&&!querying&&!list.some(c=>c.key===selected))list.unshift(current);
         const prompt=list.length?'Выберите страну':selector.countries.size?'Нет совпадений':'Получаем список стран…';
         country.replaceChildren(new Option(prompt,''));
         country.options[0].disabled=true;
@@ -131,13 +135,31 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         }
     }
     let previous='',querying=false;
-    search.oninput=()=>{
+    function submitChoice(choice){
+        // A refusal republishes exactly the previous roster. Repaint both
+        // selectors from that packet even when the roster did not change.
+        previous='';
+        observe.disabled=ready.disabled=start.disabled=true;
+        say('pick',choice);
+    }
+    function matches(choice){
+        return !!choice&&!querying&&(observe.checked?!!choice.observer:
+            !choice.observer&&!!country.value&&country.value===choice.key&&!!party.value&&party.value===choice.party);
+    }
+    function updateActions(){
+        const valid=!observe.disabled&&matches(self()?.choice);
+        party.disabled=country.disabled||!country.value||querying;
+        ready.disabled=!valid;
+        start.disabled=!valid||!room().canStart;
+    }
+    function filterChanged(){
         querying=!!search.value.trim();
-        fillCountries(querying?'':self()?.choice?.key);
-        ready.disabled=querying||!self()?.choice||!room().link;
-        party.disabled=querying||!self()?.choice||!room().link;
-        start.disabled=querying||!room().canStart;
-    };
+        const choice=self()?.choice;
+        fillCountries(querying?'':choice?.key);
+        fillParties(country.value?choice:null);
+        updateActions();
+    }
+    search.oninput=filterChanged;
     search.onkeydown=e=>{
         if(e.key==='Enter'&&!e.isComposing && country.options.length>1){
             e.preventDefault();country.selectedIndex=1;country.onchange();
@@ -150,14 +172,11 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         fillCountries(item.key);
         const choice={key:item.key,party:item.government};
         fillParties(choice);
-        ready.disabled=true;
-        start.disabled=true;
-        say('pick',choice);
+        submitChoice(choice);
     };
     party.onchange=()=>{
         if(!country.value || !party.value)return;
-        ready.disabled=true;start.disabled=true;
-        say('pick',{key:country.value,party:party.value});
+        submitChoice({key:country.value,party:party.value});
     };
     function inviteField(label,text) {
         const box=node('label',label);
@@ -257,11 +276,11 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         roster.scrollTop=y;metrics();
         const chosen=me?.choice;
         const id=JSON.stringify([chosen,people.map(p=>p.choice)]);
-        if(reload || previous!==id&&!querying) {
+        if(reload || previous!==id&&(!querying||chosen?.observer)) {
             previous=id;
             if(chosen?.observer||observe.checked){search.value='';querying=false}
-            fillCountries(chosen?.key);
-            fillParties(chosen);
+            fillCountries(querying?'':chosen?.key);
+            fillParties(country.value?chosen:null);
         }
         observe.checked=!!chosen?.observer;
         countries.hidden=parties.hidden=observe.checked;
@@ -272,13 +291,12 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         personal.hidden=owner()||!!me?.observer||!state.live||!me?.key||!details();
         personal.disabled=locked;
         search.disabled=locked||observe.checked;country.disabled=locked||observe.checked||!selector.countries.size;
-        party.disabled=locked||observe.checked||!chosen||querying;
+        random.disabled=country.disabled;
         ready.textContent=translate(me?.ready?'Снять готовность':state.live?(observe.checked?'Начать наблюдение':'Готов'):'Готов');
         ready.setAttribute('aria-pressed',String(!!me?.ready));
         ready.classList.toggle('main',!me?.ready);
-        ready.disabled=locked||!chosen||querying;
         start.hidden=!owner()||state.live;
-        start.disabled=locked||!state.canStart||querying;
+        updateActions();
         const connected=state.link;
         const readyCount=people.filter(p=>p.ready&&p.online).length;
         description.textContent=me?.waiting?'Ожидайте подтверждения входа ведущим.':!connected?'Восстанавливаем соединение…':inGame?
@@ -286,9 +304,14 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
               'Выберите имя и сохраните игру на этом компьютере. Чтобы продолжить в одиночку, загрузите копию из главного меню вне лобби.'):
             loading?'Ведущий загружает кампанию…':observe.checked?'Откроется общая карта мира. Вам доступны наблюдение и чат.':state.live?'После подтверждения вы войдёте в действующую кампанию.':
             'Можно выбрать одну страну вдвоём и играть за одну или разные партии.';
-        note.textContent=state.live?inGame?(me?.observer?'Режим наблюдения':'Для выхода вернитесь в главное меню.'):'Кампания уже началась':
+        const disconnected=state.mode==='join'&&!connected;
+        note.textContent=disconnected?'Можно дождаться подключения или выйти из лобби.':
+            state.live?inGame?(me?.observer?'Режим наблюдения':'Для выхода вернитесь в главное меню.'):'Кампания уже началась':
             'Готовы '+readyCount+' из '+people.length+(state.canStart&&!owner()?' · Ждём ведущего':'');
-        exit.hidden=inGame||loading;
+        // A dropped boot reply can leave the host's seat ahead of the local menu.
+        const stranded=state.mode==='join'&&me?.inGame&&!me.observer&&!details()&&
+            document.getElementById('screen-menu')?.classList.contains('active');
+        exit.hidden=!disconnected&&!stranded&&(inGame||loading);
         exit.textContent=translate(owner()?'Закрыть сессию':'Выйти из лобби');
         const resume=document.getElementById('btn-load');
         load.hidden=!owner()||state.live||loading||!document.getElementById('screen-menu')?.classList.contains('active')||

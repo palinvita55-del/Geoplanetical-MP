@@ -24,8 +24,20 @@ function vault(folder:string){
     fs.mkdirSync(dir,{recursive:true});
     const loc=(hash:string,ext='.bin')=>{requireValid(valid(hash));return path.join(dir,hash+ext)};
     const tmp=()=>path.join(dir,crypto.randomUUID()+'.part');
-    function write(file:string,bytes:any){
-        const t=tmp();fs.writeFileSync(t,bytes,{flag:'wx',mode:0o600});fs.renameSync(t,file);
+    function discard(t:string){
+        try{fs.rmSync(t,{force:true})}
+        catch(error:any){console.error('Не удалось убрать временный файл контрольной точки · '+error.code)}
+    }
+    function write(file:string,bytes:any,append?:(t:string)=>void){
+        const t=tmp();
+        try{
+            fs.writeFileSync(t,bytes,{flag:'wx',mode:0o600});
+            append?.(t);
+            fs.renameSync(t,file);
+        }catch(error:any){
+            if(error.code!=='EEXIST')discard(t);
+            throw error;
+        }
     }
     function has(p:any){
         try{return fs.statSync(loc(p.hash)).size===p.size&&digest(fs.readFileSync(loc(p.hash)))===p.hash}catch{return false}
@@ -33,6 +45,15 @@ function vault(folder:string){
     function read(id:string){
         const bytes=fs.readFileSync(loc(id,'.json'));requireValid(digest(bytes)===id);
         const m=JSON.parse(bytes.toString());verify(m);return m;
+    }
+    // Apply this default to old manual checkpoints too. An explicit local
+    // override survives import, without changing the manifest or its hash.
+    function pinned(id:string,m:any){
+        try{return fs.readFileSync(loc(id,'.pin'),'utf8')!=='0'}
+        catch(error:any){
+            if(error.code!=='ENOENT')throw error;
+            return m.title==='Ручная копия';
+        }
     }
     function list(){
         const rows:any[]=[];
@@ -42,7 +63,7 @@ function vault(folder:string){
                 const m=read(id);
                 const players=m.players.map(({name,key,party,lead,observer}:any)=>({name,key,party,lead,observer}));
                 rows.push({id,date:m.created,day:m.meta.inGameDay,gameDate:m.meta.inGameDate,country:m.meta.playerKey,
-                    title:m.title,pinned:fs.existsSync(loc(id,'.pin')),players});
+                    title:m.title,pinned:pinned(id,m),players});
             }catch{rows.push({id,broken:true,date:0})}
         }
         return rows.sort((a,b)=>b.date-a.date);
@@ -51,13 +72,21 @@ function vault(folder:string){
         verify(m);requireValid(m.parts.every(has));
         const text=JSON.stringify(m),id=digest(text);
         write(loc(id,'.json'),text);
+        // A locked old file must not turn a committed save into a failed one.
+        try{rotate(m,id)}
+        catch(error:any){console.error('Контрольная точка записана. Не удалось завершить очистку архива · '+(error.code||error.message))}
+        return id;
+    }
+    function rotate(m:any,id:string){
         // Keep six recent unpinned snapshots per campaign. Never touch .gsav.
         const items=list(),keep=new Set();let seen=0;
         if(!items.some(r=>r.broken)){
             for(const r of items){
                 const row=read(r.id);
                 if(!r.pinned&&row.meta.campaignId===m.meta.campaignId&&++seen>6&&r.id!==id){
-                    fs.unlinkSync(loc(r.id,'.json'));continue;
+                    fs.unlinkSync(loc(r.id,'.json'));
+                    if(row.title==='Ручная копия')fs.unlinkSync(loc(r.id,'.pin'));
+                    continue;
                 }
                 for(const p of row.parts)keep.add(p.hash);
             }
@@ -65,7 +94,6 @@ function vault(folder:string){
                 try{fs.unlinkSync(loc(name.slice(0,64)))}catch{}
             }
         }
-        return id;
     }
     function capture(snapshot:any,players:any[],title:string,settings:any,chat:any[]){
         const payloads=new Map();
@@ -78,10 +106,17 @@ function vault(folder:string){
         for(const p of parts)if(!has(p))write(loc(p.hash),payloads.get(p.hash));
         return commit(m);
     }
+    function readPart(p:any){
+        const file=loc(p.hash);
+        requireValid(fs.statSync(file).size===p.size);
+        const bytes=fs.readFileSync(file);
+        requireValid(bytes.length===p.size&&digest(bytes)===p.hash);
+        return bytes;
+    }
     function load(id:string){
-        const m=read(id);requireValid(m.parts.every(has));
+        const m=read(id);
         const parts=m.parts.map((p:any)=>{
-            const b=fs.readFileSync(loc(p.hash));
+            const b=readPart(p);
             // The last three parts carry the engine's own deflate codecs.
             if(p.compression==='deflate')return {id:p.id,rawBytes:p.rawBytes,bytes:b.buffer.slice(b.byteOffset,b.byteOffset+b.length),compression:'deflate'};
             const raw=p.compression==='zstd'?z.zstdDecompressSync(b,{maxOutputLength:p.rawBytes}):b;
@@ -90,25 +125,35 @@ function vault(folder:string){
         });
         return {meta:m.meta,parts,formatVersion:3};
     }
-    function pin(id:string,keep:boolean){read(id);if(keep)write(loc(id,'.pin'),'1');else if(fs.existsSync(loc(id,'.pin')))fs.unlinkSync(loc(id,'.pin'))}
+    function pin(id:string,keep:boolean){
+        const m=read(id),file=loc(id,'.pin');
+        if(keep||m.title==='Ручная копия')write(file,keep?'1':'0');
+        else if(fs.existsSync(file))fs.unlinkSync(file);
+    }
     function archive(id:string){
-        const m=read(id);requireValid(m.parts.every(has));
+        const m=read(id);
         const bytes=Buffer.from(JSON.stringify(m)),size=Buffer.alloc(4);size.writeUInt32BE(bytes.length);
         const name=path.join(dir,'Coop-'+id.slice(0,12)+'.gcpack');
-        const t=tmp();fs.writeFileSync(t,Buffer.concat([Buffer.from('GCP1'),size,bytes]),{flag:'wx'});
-        for(const p of m.parts)fs.appendFileSync(t,fs.readFileSync(loc(p.hash)));
-        fs.renameSync(t,name);return name;
+        write(name,Buffer.concat([Buffer.from('GCP1'),size,bytes]),t=>{
+            for(const p of m.parts)fs.appendFileSync(t,readPart(p));
+        });
+        return name;
     }
     function importFile(name:string){
         requireValid(fs.statSync(name).size<=252*1024*1024);
-        const bytes=fs.readFileSync(name);requireValid(bytes.toString('ascii',0,4)==='GCP1');
+        const bytes=fs.readFileSync(name);requireValid(bytes.length>=8&&bytes.toString('ascii',0,4)==='GCP1');
         let offset=8+bytes.readUInt32BE(4);requireValid(offset<bytes.length&&offset<2000000);
         const m=JSON.parse(bytes.toString('utf8',8,offset));verify(m);
+        // Check the whole file before placing any of its chunks in the vault.
+        const payloads=new Map();
         for(const p of m.parts){
             const part=bytes.subarray(offset,offset+p.size);offset+=p.size;
-            requireValid(part.length===p.size&&digest(part)===p.hash);if(!has(p))write(loc(p.hash),part);
+            requireValid(part.length===p.size&&digest(part)===p.hash);
+            payloads.set(p.hash,part);
         }
-        requireValid(offset===bytes.length);return commit(m);
+        requireValid(offset===bytes.length);
+        for(const p of m.parts)if(!has(p))write(loc(p.hash),payloads.get(p.hash));
+        return commit(m);
     }
     function block(m:any,index:number,offset:number){
         requireValid(Number.isSafeInteger(index)&&Number.isSafeInteger(offset)&&index>=0&&index<8&&offset>=0&&offset<m.parts[index].size&&offset%chunk===0);
@@ -121,7 +166,7 @@ function vault(folder:string){
     function receive(m:any){
         verify(m);
         let index=0,offset=0,t='';
-        const abort=()=>{if(t&&fs.existsSync(t))fs.unlinkSync(t);t=''};
+        const abort=()=>{if(t)discard(t);t=''};
         function next(){
             while(index<8&&!offset&&has(m.parts[index]))index++;
             if(index===8)return {done:commit(m)};

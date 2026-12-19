@@ -7,8 +7,22 @@ const maintenance=require('./maintenance.cts');
 const testing=process.argv.includes('--selftest');
 let quit=false;
 async function main(){
+ // Resolve before delegation, since the selected launcher changes its working directory.
+ for(const flag of ['--server','--relay','--import','--game']){
+    const at=process.argv.indexOf(flag);
+    if(at<0)continue;
+    const file=process.argv[at+1];
+    if(!file||file.startsWith('--'))throw Error('Укажите путь после '+flag+'.');
+    process.argv[at+1]=path.resolve(__dirname,'..',file);
+    if((flag==='--server'||flag==='--relay')&&!process.argv.includes('--here'))console.error('Настройки '+flag+' · '+process.argv[at+1]);
+ }
  if(maintenance.start(process.argv.slice(2)))return;
  if(process.argv.includes('--relay'))return require('./server.cts').relay();
+ if(process.argv.includes('--import')){
+    const filename=process.argv[process.argv.indexOf('--import')+1];
+    require('./vault.cts').vault(path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop')).importFile(filename);
+    console.error('Проверено и добавлено в архив.');return;
+ }
  const game=d.locate();
  if(process.argv.includes('--compatibility')){
     require('./sim.cts').check(game);
@@ -19,11 +33,6 @@ async function main(){
        console.error('Игра совместима. Стран · '+reply.payload.length);
     }finally{await engine.stop()}
     return;
- }
- if(process.argv.includes('--import')){
-    const filename=process.argv[process.argv.indexOf('--import')+1];
-    require('./vault.cts').vault(path.join(process.env.LOCALAPPDATA,'Geoplanetical Coop')).importFile(filename);
-    console.error('Проверено и добавлено в архив.');return;
  }
  if(process.argv.includes('--server'))return require('./server.cts').dedicated(game);
  if(testing){
@@ -48,8 +57,9 @@ async function main(){
  const close=()=>{if(quit)return;quit=true;room?.close();input.close();process.stdin.pause()};
  try{
    page.onClose(()=>{close();if(!testing)process.exit(0)});
-   for(let i=0;i<200;i++){
+   for(let i=0;;i++){
      if((await page.evaluate('!!globalThis.__geo?.ui && !!document.body')).value)break;
+     if(i>=199)throw Error('Игра не успела подготовить интерфейс мультиплеера. Закройте игру и повторите запуск.');
      await d.wait(450);
    }
    const mods=(await page.evaluate('window.desktop?.mods?.snapshot?.mods?.map(({id,version,status,code,fingerprint})=>({id,version,status,code,fingerprint}))||[]')).value;

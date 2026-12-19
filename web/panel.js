@@ -41,7 +41,7 @@ function mountCoop(adapters,version,styles){
     root.addEventListener(name,event=>event.stopPropagation());
   }
   pane.addEventListener('keydown',event=>{
-    if(event.key==='Escape'){event.preventDefault();setVisible(false);tab.focus()}
+    if(event.key==='Escape'&&!event.defaultPrevented&&!event.isComposing&&!event.repeat){event.preventDefault();setVisible(false);tab.focus()}
   });
   const notes=[];
   const note=text=>{
@@ -54,17 +54,20 @@ function mountCoop(adapters,version,styles){
   const tools={translate,lang,node,btn,line,send:write,announce:note,room:()=>state,shown:()=>shown,tab};
   const selector=createCampaignSelector(()=>state,write,()=>setVisible(false),note,lang);
   const chat=createRoomChat(tools);
-  const windows=coopWindows({...tools,el,header,pane,offers:offerPanel,setVisible,layout});
+  const windows=coopWindows({...tools,el,header,pane,offers:offerPanel,setVisible,layout,chat});
   const login=coopLogin(tools,adapters,()=>shown&&state.mode==='off'&&!window.__geo?.getSim?.());
   const backup=coopBackups(tools);
-  const viewer=worldObserver({...tools,el,selector,setVisible});
+  // Give an active map draft first refusal of Escape outside form controls.
   const map=sharedMap({...tools,el,chat,hide:()=>setVisible(false)});
-  const desk=commandDesk({...tools,el,header,content,pane,layout,chat,viewer,selector,map,notes,details:()=>info,hide:()=>setVisible(false)});
+  const viewer=worldObserver({...tools,el,selector,setVisible});
+  const countryName=key=>selector.countries.get(String(key))?.name||String(key);
+  const desk=commandDesk({...tools,el,content,pane,layout,chat,viewer,selector,map,notes,countryName,describe,details:()=>info});
   function setVisible(value){
     shown=value;
     pane.hidden=!shown;
     tab.setAttribute('aria-expanded',String(shown));
-    if(shown){paint();chat.read();layout()}
+    if(shown){paint();chat.read()}
+    else chat.release();
   }
 
   function paint(){
@@ -83,9 +86,13 @@ function mountCoop(adapters,version,styles){
     if(shown){layout();windows.fit()}
   }
   let queue='', signature='';
-  const describe = (term, card) => {
+  function describe(term, card) {
     switch (term.type) {
-      case 'annex': return 'Уступка территорий — ' + card.provinces.join(', ');
+      case 'annex': {
+        const provinces=window.__geo?.world?.provinces;
+        const names=(term.provIds||[]).map((id,i)=>provinces?.[id]?.__name||card?.provinces?.[i]||String(id));
+        return names.length?'Уступка территорий — '+names.join(', '):'Уступка территорий';
+      }
       case 'truce': return 'Перемирие на ' + term.years + ' лет';
       case 'status_change': return 'Изменение статуса · ' + term.goalId;
       case 'operation_end': return 'Завершение операции';
@@ -94,14 +101,17 @@ function mountCoop(adapters,version,styles){
       case 'return_occupied': return 'Возврат занятых территорий';
       default: return term.type;
     }
-  };
+  }
+  const outcomes={expired:'срок истёк','mandate-ended':'смена правительства',withdrawn:'отозвано',
+    refused:'отклонено',countered:'встречное предложение',signed:'подписано'};
 
   function paintOffers() {
     const cards = info?.offers ?? [];
-    const key = JSON.stringify(cards)+':'+(cards.length?info.day:'');
+    const key = JSON.stringify([cards,cards.map(card=>card.until-info.day<=2)]);
     if (signature === key) return;
     signature = key;
     offerPanel.hidden = cards.length === 0;
+    const expanded=new Set(Array.from(offers.querySelectorAll('details[open]'),item=>item.dataset.offer));
     offers.replaceChildren();
     for (const card of cards) {
       const row = node('article');
@@ -113,12 +123,16 @@ function mountCoop(adapters,version,styles){
       if(card.note)row.append(node('p',card.note));
       if(card.history?.length){
          const old=card.history.at(-1),log=node('details');
+         log.dataset.offer=card.id;log.open=expanded.has(card.id);
          log.append(node('summary','История переговоров · '+card.history.length));
-         for(const entry of card.history)log.append(node('p','День '+entry.day+' · '+entry.from+' → '+entry.to+' · '+entry.outcome+' · '+(entry.terms||[]).map(t=>describe(t,{provinces:t.provIds||[]})).join(', ')));
+         for(const entry of card.history){
+            const terms=(entry.terms||[]).map(t=>describe(t)).join(', ')||'Мир без дополнительных требований';
+            log.append(node('p','День '+entry.day+' · '+countryName(entry.from)+' → '+countryName(entry.to)+' · '+(outcomes[entry.outcome]||entry.outcome)+' · '+terms));
+         }
          row.append(log);
          if(card.counter){
             const diff=(a,b)=>a.filter(term=>!b.some(t=>JSON.stringify(t)===JSON.stringify(term)));
-            for(const term of diff(old.terms||[],card.demands))row.append(node('small','− '+describe(term,{provinces:term.provIds||[]})));
+            for(const term of diff(old.terms||[],card.demands))row.append(node('small','− '+describe(term)));
             for(const term of diff(card.demands,old.terms||[]))row.append(node('small','+ '+describe(term,card)));
          }
       }
@@ -151,6 +165,7 @@ function mountCoop(adapters,version,styles){
       absent: 'Ожидаем возвращения второго правительства.',
       expired: 'Срок предложения истёк.',
       war_changed: 'Состав участников войны изменился.',
+      coop_last_province: 'Условия лишают игрока последней провинции. Оставьте его стране хотя бы одну провинцию.',
       use_negotiation: 'Отправьте предложение через окно мирных переговоров.',
       cooldown: 'Повторное предложение можно отправить с игрового дня ' + result.until + '.'
     };
@@ -162,7 +177,7 @@ function mountCoop(adapters,version,styles){
     room: () => state, output: write, notice: note, onResult: explain,
     display(value) {
       const redraw = !value || !info || value.party !== info.party || value.key !== info.key ||
-        value.executive !== info.executive || value.day !== info.day;
+        value.executive !== info.executive || value.day !== info.day || value.signed?.[0]?.id !== info.signed?.[0]?.id;
       info = value;
       backup.tick(info);
       paintOffers();
@@ -170,25 +185,31 @@ function mountCoop(adapters,version,styles){
     }
   });
 
-  let starting=false;
+  let starting='',mapSeat='';
   function receiveRoom(packet) {
     const old=state;
     state=packet;
-    state.peaceNote=packet.mode==='off'?'':old.peaceNote;
+    const me=state.people?.find(p=>p.id===state.self);
+    const changed=old.mode!==state.mode||(old.live&&!state.live)||
+        (old.round!=null&&state.round!=null&&old.round!==state.round);
+    // A reconnect welcome has no roster. It cannot revoke a seat or erase a draft.
+    const seat=state.back&&!me&&!changed?mapSeat:state.live&&me?.inGame?JSON.stringify([me.id,me.observer,me.key,me.party]):'';
+    if(changed||(mapSeat&&mapSeat!==seat))map.reset();
+    mapSeat=seat;
+    state.peaceNote=changed?'':old.peaceNote;
     state.economy=localStorage.getItem('gc.low')==='on';
     tab.dispatchEvent(new CustomEvent('gc-layout',{detail:!!state.live}));
     connection(state);
-    for(const mark of state.board?.markers||[])map.receive(mark);
+    map.restore(state.board?.markers,state.sentAt);
     if(state.mode==='host'&&state.people?.some(p=>p.waiting&&!old.people?.find(o=>o.id===p.id)))note('Запрос на вход · откройте «Комната».');
     if(state.board?.votes?.length>(old.board?.votes?.length||0))note('Нужно согласование решения · откройте «Команда».');
     const active=state.mode==='host'||state.mode==='join';
-    const me=state.people?.find(p=>p.id===state.self);
     const watch=state.mode==='join'&&state.live&&me?.inGame&&me.observer;
     if(state.back&&!me&&viewer.active())return;
     if(viewer.active()&&!watch)viewer.leave();
     bridge.listen(active&&!watch);
     if(!active){
-        starting=false;info=null;selector.catalog([]);chat.reset();paintOffers();paint();return;
+        starting='';info=null;selector.catalog([]);chat.reset();paintOffers();paint();return;
     }
     if(state.mode==='join'&&!state.live&&old.live&&info){
         note('Ведущий вышел из кампании. Вернитесь в главное меню.');
@@ -197,12 +218,14 @@ function mountCoop(adapters,version,styles){
     if(state.back){bridge.resume();note('Соединение восстановлено.')}
     if(old.mode==='off'){login.joined();toast.hidden=true;setVisible(true)}
     else paint();
-    if(watch){starting=false;viewer.enter();desk.update();return}
+    map.checkSharing();
+    if(watch){starting='';viewer.enter();desk.update();return}
     const go=me?.ready && me.choice && !me.observer && (!me.key||me.returning) && state.link &&
         (state.mode==='host' ? state.stage==='loading' && !state.restoring : state.stage==='live');
-    if(!go)starting=false;
-    else if(!starting && !info){
-        starting=true;
+    const attempt=go&&!info?JSON.stringify([state.self,state.round,state.stage,me.choice.key,me.choice.party]):'';
+    if(attempt!==starting){
+        starting=attempt;
+        if(!attempt)return;
         void selector.begin(me.choice);
     }
   }
@@ -220,7 +243,7 @@ function mountCoop(adapters,version,styles){
     const packet=wire.unpack(text);
     switch(packet.kind){
       case 'game': bridge.receive(packet.msg); break;
-      case 'marker':map.receive(packet.marker);break;
+      case 'marker':map.receive(packet.marker,packet.sentAt);break;
       case 'voice':chat.audio.play(packet);break;
       case 'log':case 'receipt':case 'perf':case 'vault':desk.receive(packet);break;
       case 'world': viewer.receive(packet); break;
@@ -244,7 +267,9 @@ function mountCoop(adapters,version,styles){
       case 'chat': chat.append(packet.row); break;
       case 'history': chat.restore(packet.rows); break;
       case 'catalog': selector.catalog(packet.items);lobby?.refresh();break;
-      case 'offline': chat.audio.stop();state.link=false;connection(state);note('Связь потеряна. Переподключение…');paint();break;
+      case 'offline':
+        starting='';chat.release();state.link=false;map.checkSharing();viewer.updateTiming();
+        connection(state);note('Связь потеряна. Переподключение…');paint();break;
       case 'room': receiveRoom(packet);break;
     }
   };

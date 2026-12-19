@@ -61,9 +61,14 @@ function steamLink(api:any,notify:(s:string)=>void){
       }
     }catch{notify('Ошибка подключения Steam P2P.');stop()}
   },12);timer.unref();
+  function closeDial(){
+    const listener=local;local=null;
+    listener?.close();
+    allowed.clear();for(const link of links.values())link.socket.destroy();links.clear();
+  }
   function stop(){
     if(stopped)return;stopped=true;clearInterval(timer);req.disconnect();loss.disconnect();
-    local?.close();allowed.clear();for(const link of links.values())link.socket.destroy();links.clear();
+    closeDial();
   }
   return {me,stop,
     accept(ids:string[],address:string){
@@ -72,23 +77,41 @@ function steamLink(api:any,notify:(s:string)=>void){
       for(const id of ids)allowed.add(id);
     },
     dial:async(remote:string)=>{
+      if(stopped)throw Error('Соединение Steam закрыто.');
       if(remote===me||!/^7656[0-9]{13}$/.test(remote))throw Error('Некорректный SteamID ведущего.');
+      closeDial();
       allowed.add(remote);
-      local=net.createServer((socket:any)=>bind(remote,socket,crypto.randomBytes(8)));
-      return new Promise<string>((ok,no)=>{local.once('error',no);local.listen(0,'127.0.0.1',()=>ok('127.0.0.1:'+local.address().port))});
+      const listener=net.createServer((socket:any)=>{
+        if(stopped||local!==listener)return socket.destroy();
+        bind(remote,socket,crypto.randomBytes(8));
+      });
+      local=listener;
+      return new Promise<string>((ok,no)=>{
+        listener.once('error',(e:any)=>{if(local===listener)closeDial();no(e)});
+        listener.once('close',()=>no(Error('Подключение Steam отменено.')));
+        listener.listen(0,'127.0.0.1',()=>{
+          if(stopped||local!==listener){listener.close();return}
+          ok('127.0.0.1:'+listener.address().port);
+        });
+      });
     }
   };
 }
 function managedRoom(game:string,transport:any,deliver:any,loader=nativeApi,options:any={}){
   const profile=options.profile||require('./profile.cts').profile();
   let link:any=null,api:any=null,whitelist:string[]=[],invites:any=null,steamLobby:any=null,roomCode='',listening=false;
-  const base=createRoom(game,transport,(packet:any)=>{
+  let connecting=false,dialing:any=null;
+  const base=createRoom(game,(msg:any)=>{
+    if(msg.cmd==='host'||msg.cmd==='join')connecting=true;
+    if(msg.cmd==='reset')connecting=false;
+    transport(msg);
+  },(packet:any)=>{
     if(packet.kind==='room'&&packet.mode==='off')reset();
     if(packet.kind==='room'&&packet.mode==='host')roomCode=packet.invite?.combined||'';
     deliver(packet);
   },{...options,profile});
   const note=(text:string)=>deliver({kind:'note',text});
-  function reset(){link?.stop();link=null;whitelist=[];invites?.disconnect();invites=null;steamLobby?.leave();steamLobby=null;roomCode='';listening=false}
+  function reset(){dialing=null;link?.stop();link=null;whitelist=[];invites?.disconnect();invites=null;steamLobby?.leave();steamLobby=null;roomCode='';listening=false}
   function use(){
     try{if(!api)api=loader(game);if(!link)link=steamLink(api,note);return link}
     catch(e:any){throw Error('Откройте Steam и войдите в аккаунт с игрой. '+e.message)}
@@ -105,6 +128,9 @@ function managedRoom(game:string,transport:any,deliver:any,loader=nativeApi,opti
     }catch{note('Не удалось получить приглашение Steam. Попросите код комнаты.')}
   }
   async function route(m:any){
+    // The form stays visible while the transport opens. Repeated clicks
+    // must not replace the listener used by an in-flight connection.
+    if((connecting||dialing)&&['host','join','steam-listen'].includes(m.kind))return;
     if(m.kind==='steam-listen'){
        use();listening=true;
        if(!invites)invites=api.callback.register(api.callback.SteamCallback.GameLobbyJoinRequested,(e:any)=>{
@@ -143,8 +169,18 @@ function managedRoom(game:string,transport:any,deliver:any,loader=nativeApi,opti
       whitelist=ids;base.input({...m,ip:'127.0.0.1',tunnel:true});return;
     }
     if(m.kind==='join'&&String(m.address).trim().startsWith('steam:')){
-      const id=String(m.address).trim().slice(6);
-      const address=await use().dial(id);base.input({...m,address,originalAddress:m.address});return;
+      const originalAddress=String(m.address).trim();
+      const code=require('./directory.cts').checkCode(m.code,m.password??'');
+      if(!/^steam:7656[0-9]{13}$/.test(originalAddress))throw Error('Некорректный SteamID ведущего.');
+      const current=use();dialing=current;
+      try{
+        const address=await current.dial(originalAddress.slice(6));
+        if(dialing!==current)return;
+        base.input({...m,code,address,originalAddress});
+        if(!connecting)reset();
+      }catch(e){if(dialing===current)throw e}
+      finally{if(dialing===current)dialing=null}
+      return;
     }
     if(m.kind==='host'||m.kind==='join')reset();
     base.input(m);

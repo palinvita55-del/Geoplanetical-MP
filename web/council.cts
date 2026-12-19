@@ -3,11 +3,19 @@
 const {randomUUID,hash}=require('node:crypto');
 const departments=['finance','defence','foreign','building','party','domestic'];
 const trim=(x:any,n=200)=>typeof x==='string'?x.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,n):'';
-const key=(s:any)=>s?.key||s?.choice?.key;
-const party=(s:any)=>s?.party||s?.choice?.party;
-const spectator=(s:any)=>!!(s?.observer||s?.choice?.observer);
-function department(id:string){
-    if(/Peace|Diplom|Foreign|Summit|Treaty|Sanction|Alliance|Embassy|Umbrella|Trade|coop.answer/i.test(id))return 'foreign';
+// Reservations and quotas include choices. Team privileges use confirmed seats once live.
+const selected=(s:any)=>s?.key||s?.choice?.key;
+const watching=(s:any)=>!!(s?.observer||s?.choice?.observer);
+const peaceActions=new Set(['proposePeace','acceptEnemyTerms','coop.answer','proposeCeasefire',
+    'respondToCeasefire','proposeArmistice','respondToArmistice']);
+const warActions=new Set(['declareWarPlan','declareWar','startWar','launchGlobalWar','resumeConflictHostilities']);
+function treatyDecision(id:string,args:any[]=[]){
+    return peaceActions.has(id)||warActions.has(id)||
+        (id==='resolvePlayerDecision'&&typeof args?.[0]==='string'&&args[0].startsWith('war.peace_offer:'));
+}
+function department(id:string,args:any[]=[]){
+    if(treatyDecision(id,args))return warActions.has(id)?'defence':'foreign';
+    if(/Peace|Diplom|Foreign|Summit|Treaty|Sanction|Alliance|Embassy|Umbrella|Trade/i.test(id))return 'foreign';
     if(/Military|Army|Fleet|War|Missile|Nuclear|Troop|Strike|Mobiliz|Defen|Battal|Brigade|Weapon|Unit|Commander|Deploy|Invasion|Attack/i.test(id))return 'defence';
     if(/Construct|Build|Project|Housing|Infrastructure|Road|Renovat|Plant|Rail|Airport/i.test(id))return 'building';
     if(/Party|Elect|Campaign|Parliament|Coalition|Candidate|Vote/i.test(id))return 'party';
@@ -19,14 +27,58 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
         protect:true,standby:'',period:30,slow:true,reservations:[]};
     const rooms:any[]=[],tasks:any[]=[],pacts:any[]=[],audit:any[]=[],journal:any[]=[],votes:any[]=[],pins:any[]=[],markers:any[]=[];
     const locks=new Map(),policy=new Map(),leaders=new Map(),audience=new Map();
+    let live=false,round=0;
     const all=()=>[...seats.values()];
+    const key=(s:any)=>s&&!s.waiting&&!s.observer?(live?(s.party?s.key:undefined):selected(s)):undefined;
+    const party=(s:any)=>live?s?.party:s?.party||s?.choice?.party;
+    const spectator=(s:any)=>!!s&&!s.waiting&&(live?!!s.observer:watching(s));
     const peers=(s:any)=>all().filter(p=>key(s)&&key(p)===key(s));
-    const leader=(s:any)=>peers(s).find(p=>p.id===leaders.get(key(s)))||peers(s)[0];
-    const record=(s:any,text:string)=>{audit.unshift({at:clock(),by:s.name,text});audit.length=Math.min(120,audit.length)};
+    const first=new Map<string,string>();
+    function leader(s:any){
+        const k=key(s),team=peers(s);
+        const fallback=team.find(p=>p.id===first.get(k))||team[0];
+        if(live&&fallback)first.set(k,fallback.id);
+        return team.find(p=>p.id===leaders.get(k))||fallback;
+    }
+    const record=(s:any,text:string,country?:string)=>{audit.unshift({at:clock(),by:s.name,text,country});audit.length=Math.min(120,audit.length)};
     const active=(list:any[])=>{for(let i=list.length-1;i>=0;i--)if(list[i].expires<=clock())list.splice(i,1)};
     const moderate=(s:any,target:any)=>s.id==='0'||(key(s)===key(target)&&leader(target)===s);
-    const permission=(s:any)=>s.rights?.filter((x:string)=>departments.includes(x))||departments;
+    // Keep individual grants through party changes, including a detour via the spectator seat.
+    const grants=new WeakMap<object,Map<string,string[]>>();
+    const restored=new Set<string>();
+    function bind(s:any,rights?:any[]){
+        const k=selected(s);
+        let byCountry=grants.get(s);
+        if(!byCountry){
+            grants.set(s,byCountry=new Map());
+            if(k&&Array.isArray(s.rights))byCountry.set(k,departments.filter(d=>s.rights.includes(d)));
+        }
+        if(k&&rights)byCountry.set(k,departments.filter(d=>rights.includes(d)));
+        if(k&&byCountry.has(k))s.rights=byCountry.get(k);
+        else delete s.rights;
+    }
+    const permission=(s:any)=>{bind(s);return s.rights||departments};
+    function cancelVotes(s:any){
+        for(let i=votes.length-1;i>=0;i--){
+            const v=votes[i];
+            if(!v.voters.includes(s.id))continue;
+            votes.splice(i,1);
+            record(s,'Состав команды изменился. Голосование отменено · '+v.method,v.key);
+        }
+    }
+    function setLive(value:boolean){
+        if(!live&&value)round++;
+        live=value;
+        if(!live)first.clear();
+        for(const s of all()){
+            bind(s);
+            if(live&&key(s))leader(s);
+            if(votes.some(v=>v.voters.includes(s.id)&&v.key!==key(s)))cancelVotes(s);
+        }
+        for(const [k,id] of first)if(key(seats.get(id))!==k)first.delete(k);
+    }
     function route(s:any,id:any){
+        if(s.waiting)return null;
         if(!id||id==='all')return {title:'Общий',ids:null};
         let group:any[]=[],title='';
         if(id==='country'||id==='party'){
@@ -34,11 +86,11 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
             title=(id==='country'?'Страна · '+key(s):'Партия · '+party(s));
         }else if(id==='watch'&&spectator(s)){group=all().filter(spectator);title='Наблюдатели'}
         else if(typeof id==='string'&&id.startsWith('dm:')){
-            const dest=seats.get(id.slice(3));if(!dest||dest===s)return null;
+            const dest=seats.get(id.slice(3));if(!dest||dest.waiting||dest===s)return null;
             group=[s,dest];title=s.name+' → '+dest.name;
         }else{
             const r=rooms.find(g=>g.id===id&&g.ids.includes(s.id));if(!r)return null;
-            return {title:r.title,ids:[...r.ids]};
+            return {title:r.title,ids:r.ids.filter((id:string)=>seats.has(id)&&!seats.get(id).waiting)};
         }
         return group.includes(s)?{title,ids:group.map(p=>p.id)}:null;
     }
@@ -48,9 +100,14 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
     function visible(s:any,row:any){
         return audience.has(row.number)&&(!audience.get(row.number)||audience.get(row.number).includes(s.id));
     }
+    function sameAudience(group:any,expected:any){
+        const ids=all().filter(p=>!p.waiting&&(!group.ids||group.ids.includes(p.id))).map(p=>p.id).sort();
+        return Array.isArray(expected)&&ids.length===expected.length&&ids.every((id,i)=>expected[i]===id);
+    }
     function chat(s:any,m:any,lobby:any){
         const group=route(s,m.channel);
         if(!group)return 'Канал недоступен.';
+        if(m.audience!==undefined&&!sameAudience(group,m.audience))return 'Состав канала изменился. Проверьте адресатов.';
         const {row,error}=lobby.message(s,m.text);
         if(error)return error;
         audience.set(row.number,group.ids);
@@ -58,6 +115,8 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
         const old=lobby.history().find((r:any)=>r.number===m.reply&&visible(s,r));
         if(old&&(!audience.get(old.number)||group.ids?.every((id:string)=>audience.get(old.number)?.includes(id))))row.reply=old.name+' · '+old.text.slice(0,80);
         if(group.ids){row.channel=group.title;row.scope=m.channel}
+        if(m.channel==='country'||m.channel==='party')row.teamKey=key(s);
+        if(m.channel==='party')row.partyId=party(s);
         if(validPoints([m.point]))row.point=m.point;
         send(group,{kind:'chat',row});
     }
@@ -70,22 +129,29 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
             if(typeof m.audio!=='string'||m.audio.length>34000||!/^[\w+/=]+$/.test(m.audio)||clock()-(s.voiceAt||0)<55)return;
             s.voiceAt=clock();send(group,{kind:'voice',id:s.id,audio:m.audio});return;
         }
-        if(!validPoints(m.points)||clock()-(s.markerAt||0)<90)return;
-        s.markerAt=clock();
+        if(!validPoints(m.points))return;
         const type=['cursor','camera','region','line','arrow','pin','rally','note','bookmark'].includes(m.type)?m.type:'pin';
-        const marker={id:randomUUID(),type,by:s.id,name:s.name,points:m.points,text:trim(m.text,110),color:/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#e8bb72',
-           expires:clock()+(type==='cursor'?1600:type==='camera'?3000:type==='bookmark'?86400000:Math.max(5,Math.min(3600,+m.seconds||30))*1000)};
-        if(!['cursor','camera'].includes(type)){
+        const background=type==='camera'||type==='cursor';
+        if((background||m.audience!==undefined)&&!sameAudience(group,m.audience))return;
+        // Background updates must never consume the cooldown for a player's click.
+        const lane=type==='camera'?'cameraAt':type==='cursor'?'cursorAt':'markerAt';
+        const at=clock();
+        if(at-(s[lane]??-Infinity)<90)return;
+        s[lane]=at;
+        const marker={id:randomUUID(),type,by:s.id,name:s.name,points:m.points,text:background?'':trim(m.text,110),color:/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#e8bb72',
+           expires:at+(type==='cursor'?1600:type==='camera'?3000:type==='bookmark'?86400000:Math.max(5,Math.min(3600,+m.seconds||30))*1000)};
+        if(!background){
             active(markers);markers.push({...marker,ids:group.ids});if(markers.length>80)markers.shift();
         }
         send(group,{kind:'marker',marker});
     }
     function check(s:any,choice:any){
         if(s.waiting)return 'Дождитесь допуска ведущего.';
+        if(!choice)return;
         if(choice.observer){
-            if(all().filter(p=>p!==s&&spectator(p)).length>=rules.viewers)return 'Все места наблюдателей заняты.';
+            if(all().filter(p=>p!==s&&watching(p)).length>=rules.viewers)return 'Все места наблюдателей заняты.';
         }else if(choice.key){
-            if(all().filter(p=>p!==s&&key(p)===choice.key).length>=rules.country)return 'Достигнут лимит игроков за эту страну.';
+            if(all().filter(p=>p!==s&&selected(p)===choice.key).length>=rules.country)return 'Достигнут лимит игроков за эту страну.';
             if(rules.reservations.some((r:any)=>r.key===choice.key&&r.id!==s.id))return 'Страна забронирована другим участником.';
         }
     }
@@ -109,19 +175,24 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
             case 'admit':if(!host||!t?.waiting)return deny;t.waiting=false;record(s,'Допуск · '+t.name);break;
             case 'reserve':
                 if(!host||!t||!lobby.available().some((c:any)=>c.key===m.key))return deny;
-                if(!m.clear&&all().some(p=>p!==t&&key(p)===m.key))return 'Эта страна уже выбрана другим участником.';
+                if(!m.clear&&all().some(p=>p!==t&&selected(p)===m.key))return 'Эта страна уже выбрана другим участником.';
                 rules.reservations=rules.reservations.filter((r:any)=>r.key!==m.key);
                 if(!m.clear)rules.reservations.push({key:m.key,id:t.id});
                 record(s,'Бронь · '+m.key+' · '+(m.clear?'снята':t.name));break;
             case 'role':
                 if(!t||!key(t)||!moderate(s,t)||!Array.isArray(m.rights))return deny;
-                t.rights=departments.filter(k=>m.rights.includes(k));
+                bind(t,m.rights);
                 if(m.lead)leaders.set(key(t),t.id);
-                record(s,t.name+' · '+t.rights.join(', ')+(m.lead?' · руководитель':''));break;
-            case 'consent':
+                record(s,t.name+' · '+t.rights.join(', ')+(m.lead?' · руководитель':''),key(t));break;
+            case 'consent':{
                 if(!key(s)||!moderate(s,s))return deny;
-                policy.set(key(s),{all:!!m.all,treaty:!!m.treaty});
-                record(s,'Согласование решений · '+key(s));break;
+                const k=key(s),prior=policy.get(k);
+                if(prior&&(prior.all!==!!m.all||prior.treaty!==!!m.treaty)){
+                    for(let i=votes.length-1;i>=0;i--)if(votes[i].key===k)votes.splice(i,1);
+                }
+                policy.set(k,{all:!!m.all,treaty:!!m.treaty});
+                record(s,'Согласование решений · '+k,k);break;
+            }
             case 'vote':{
                 active(votes);
                 const v=votes.find(p=>p.id===m.id&&p.voters.includes(s.id)&&p.key===key(s));
@@ -173,31 +244,40 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
     }
     function begin(s:any,cmd:string,p:any){
         const method=cmd==='domain.call'?p.methodId:cmd;
-        const area=department(method);
-        if(!permission(s).includes(area))return {error:'Нет доступа к разделу «'+area+'». Обратитесь к руководителю страны.'};
         const k=key(s),policyRow=policy.get(k);
-        const treaty=/peace|declareWar|startWar|coop.answer/i.test(method);
-        const voters=peers(s).filter(a=>a.online&&a.key).map(a=>a.id).sort();
-        if((policyRow?.all||policyRow?.treaty&&treaty)&&voters.length>1){
-            active(votes);
-            const id=hash('sha256',JSON.stringify([s.id,k,party(s),cmd,p,voters]));
-            let pending=votes.find(v=>v.id===id);
-            if(!pending){
-                if(votes.length>=32)return {error:'Слишком много открытых голосований.'};
-                pending={id,key:k,voters,yes:[s.id],by:s.name,method,detail:JSON.stringify(p).slice(0,600),expires:clock()+120000};
-                votes.push(pending);
-            }
-            if(!voters.every(id=>pending.yes.includes(id)))return {error:'Решение на согласовании. После одобрения повторите ту же команду в течение двух минут.',voting:true};
-            votes.splice(votes.indexOf(pending),1);
-        }
+        if(!k||!s.key||!s.party)return {error:'Сначала войдите в кампанию.'};
+        const area=department(method,p?.args);
+        if(!permission(s).includes(area))return {error:'Нет доступа к разделу «'+area+'». Обратитесь к руководителю страны.'};
+        const treaty=treatyDecision(method,p?.args);
         const resource=k+'|'+(area==='party'?party(s):'')+'|'+(treaty?'diplomacy':method);
         const other=locks.get(resource);
-        if(other&&other.id!==s.id&&other.until>clock())return {error:other.name+' уже меняет этот параметр. Обновите экран.'};
-        const lease={id:s.id,name:s.name,until:Infinity};locks.set(resource,lease);
-        return {finish:(ok:boolean)=>{if(locks.get(resource)===lease)locks.delete(resource)}};
+        if(other)return {error:other.name+' уже меняет этот параметр. Обновите экран.',voting:other.id===s.id&&!!other.approved};
+        let approval:any;
+        if(policyRow?.all||policyRow?.treaty&&treaty){
+            active(votes);
+            // Offline seats retain their vote until release. A late join does not rewrite an open ballot.
+            const signature=hash('sha256',JSON.stringify([round,s.id,k,party(s),cmd,p]));
+            let pending=votes.find(v=>v.signature===signature);
+            const voters=peers(s).filter(a=>a.key&&a.party).map(a=>a.id).sort();
+            if(!pending&&voters.length>1){
+                if(votes.length>=32)return {error:'Слишком много открытых голосований.'};
+                pending={id:randomUUID(),signature,key:k,voters,yes:[s.id],by:s.name,method,detail:JSON.stringify(p).slice(0,600),expires:clock()+120000};
+                votes.push(pending);
+            }
+            if(pending&&!pending.voters.every((id:string)=>pending.yes.includes(id)))return {error:'Решение на согласовании. После одобрения повторите ту же команду в течение двух минут.',voting:true};
+            if(pending)approval=votes.splice(votes.indexOf(pending),1)[0];
+        }
+        const lease={id:s.id,name:s.name,approved:!!approval};locks.set(resource,lease);
+        // A failed preflight may be retried. Once submitted, a worker error must not replay consent.
+        return {commit:()=>{approval=undefined},finish:(ok:boolean)=>{
+            if(locks.get(resource)!==lease)return;
+            locks.delete(resource);
+            if(!ok&&approval&&approval.expires>clock()&&policy.get(k)===policyRow&&
+               approval.voters.every((id:string)=>key(seats.get(id))===k))votes.push(approval);
+        }};
     }
     function result(s:any,method:string,requestId:number,day:number,ok:boolean,why:any,revision?:number){
-        const row={author:s.id,by:s.name,key:key(s),method,requestId,day,at:clock(),ok,reason:trim(why,125),revision};
+        const row={round,author:s.id,by:s.name,key:key(s),method,requestId,day,at:clock(),ok,reason:trim(why,125),revision};
         journal.push(row);if(journal.length>1000)journal.shift();
         dispatch(s,{kind:'receipt',row});
     }
@@ -206,26 +286,39 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
         if(s.waiting)return {waiting:true,rules:{description:rules.description,text:rules.text}};
         const own=(r:any)=>r.key===key(s);
         const member=(r:any)=>!r.ids||r.ids.includes(s.id);
-        return {rules,leader:leader(s)?.id,policy:policy.get(key(s)),roles:all().filter(p=>s.id==='0'||key(s)&&key(p)===key(s))
+        return {rules,leader:leader(s)?.id,policy:policy.get(key(s)),roles:all().filter(p=>key(p)&&(s.id==='0'||key(p)===key(s)))
             .map(p=>({id:p.id,rights:permission(p),leader:leader(p)===p,waiting:p.waiting,panel:p.panel})),
-            audit:audit.slice(0,20),votes:votes.filter(own),tasks:tasks.filter(own),rooms:rooms.filter(member),
+            audit:audit.filter(r=>!r.country||s.id==='0'||r.country===key(s)).slice(0,20),
+            votes:votes.filter(v=>own(v)&&v.voters.includes(s.id)).map(({signature,...v})=>v),tasks:tasks.filter(own),rooms:rooms.filter(member),
             pacts:pacts.filter(member),pins:pins.filter(member).map(p=>p.row),markers:markers.filter(member).map(({ids,...m})=>m)};
     }
     function restore(s:any,r:any){
-        if(!r||!r.key||r.key!==key(s)||party(s)!==r.party)return;
-        if(Array.isArray(r.rights))s.rights=departments.filter(k=>r.rights.includes(k));
+        if(!r||!r.key||r.key!==key(s)||restored.has(s.id))return;
+        restored.add(s.id);
+        if(Array.isArray(r.rights))bind(s,r.rights);
         if(r.lead)leaders.set(key(s),s.id);
         if(r.policy)policy.set(key(s),{all:!!r.policy.all,treaty:!!r.policy.treaty});
     }
     function rows(){return all().map(s=>({...s,lead:leader(s)===s,policy:policy.get(key(s))}))}
+    function revokeStandby(s:any){
+        if(rules.standby===s.id)rules.standby='';
+        s.trusted=false;s.replica=null;s.confirmed=undefined;s.confirmedId=undefined;
+    }
     function forget(s:any){
+        revokeStandby(s);
+        cancelVotes(s);restored.delete(s.id);grants.delete(s);
         rules.reservations=rules.reservations.filter((r:any)=>r.id!==s.id);
         for(const [k,v] of leaders)if(v===s.id)leaders.delete(k);
         for(const [k,v] of locks)if(v.id===s.id)locks.delete(k);
         for(let i=rooms.length-1;i>=0;i--)if(rooms[i].owner===s.id)rooms.splice(i,1);
     }
-    return {action,check,begin,result,rows,restore,state,chat,transmit,rules,forget,
+    function clearRound(){
+        markers.length=0;votes.length=0;locks.clear();first.clear();restored.clear();
+        rules.standby='';
+        for(const s of all()){revokeStandby(s);delete s.cursorAt;delete s.cameraAt;delete s.markerAt}
+    }
+    return {action,check,begin,result,rows,restore,state,chat,transmit,rules,forget,revokeStandby,clearRound,setLive,
         log:(s:any)=>journal.filter(r=>s.id==='0'||r.author===s.id),
         history:(s:any,lobby:any)=>lobby.history().filter((r:any)=>visible(s,r))};
 }
-module.exports={council,department,departments};
+module.exports={council,department,departments,treatyDecision};

@@ -1,4 +1,4 @@
-function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,setVisible,layout,announce}){
+function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,setVisible,layout,announce,chat}){
   const key='geoplanetical-coop.windows.v5';
   let saved={},drag=null,mode='',hidden=false;
   try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
@@ -19,10 +19,10 @@ function coopWindows({el,node,btn,line,room,send,header,pane,offers,tab,shown,se
   slider.oninput=()=>{saved.alpha=Number(slider.value);alpha();persist()};
   const showAll=force=>{
     hidden=force===undefined?!hidden:!force;
-    if(hidden)el.activeElement?.blur();
+    if(hidden){el.activeElement?.blur();chat?.release()}
     el.host.classList.toggle('gc-hidden',hidden);
     el.host.inert=hidden;
-    if(!hidden){layout();fit()}
+    if(!hidden){layout();fit();chat?.read()}
   };
   function reset(){
     saved={};persist();mode='';alpha();showAll(true);

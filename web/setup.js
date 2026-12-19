@@ -42,15 +42,20 @@ function createCampaignSelector(room, write, close, announce, lang) {
             .sort((a,b)=>score(a)-score(b)||a.name.localeCompare(b.name, 'ru'));
     }
 
-    let launching = false, authorizedClick = false;
+    let launch = 0, authorizedClick = false;
     const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
     const find = id => document.getElementById(id);
     async function begin(choice) {
-        if(launching || !choice || choice.observer)return;
-        launching = true;
-        const initialRoom=room();
-        const matches=()=>room().link && room().self===initialRoom.self &&
-            room().round===initialRoom.round && room().stage===initialRoom.stage;
+        if(!choice || choice.observer)return;
+        const request=++launch,initial=room();
+        // A new connection or role can supersede an earlier setup animation.
+        // The old callback must neither start nor cancel the new attempt.
+        const matches=()=>{
+            const s=room(),me=s.people?.find(p=>p.id===s.self);
+            return request===launch && s.link && s.mode===initial.mode && s.self===initial.self &&
+                s.round===initial.round && s.stage===initial.stage && me?.ready && !me.observer &&
+                (!me.key||me.returning) && me.choice?.key===choice.key && me.choice.party===choice.party;
+        };
         try {
             if (window.__geo?.getSim?.()) throw Error('Для смены кампании вернитесь в главное меню.');
             if (!find('screen-setup')?.classList.contains('active')) {
@@ -58,7 +63,7 @@ function createCampaignSelector(room, write, close, announce, lang) {
                 find('btn-new').click();
                 await sleep(680);
             }
-            if (!matches()) throw Error('Состояние сессии изменилось.');
+            if (!matches()) return;
             const ui=window.__geo.ui;
             const data=ui._suByKey?.get(choice.key);
             if(!data)throw Error('Выбранная страна недоступна на этом компьютере.');
@@ -69,18 +74,19 @@ function createCampaignSelector(room, write, close, announce, lang) {
                 ui._suChooseParty(choice.party);
             }
             const start=find('btn-start');
-            for(let attempt=0;attempt<24 && start?.disabled;attempt++) await sleep(100);
-            if(!matches() || start?.disabled || !start || ui.setupPlayerControlIntent()?.partyId!==choice.party)
+            for(let attempt=0;attempt<24 && start?.disabled && matches();attempt++)await sleep(100);
+            if(!matches())return;
+            if(!start || start.disabled || ui.setupPlayerControlIntent()?.partyId!==choice.party)
                 throw Error('Выбранная партия недоступна. Проверьте версии игры у участников.');
             authorizedClick=true;
             close();
             start.click();
         } catch(error) {
-            if (room().self===initialRoom.self && room().link) write({kind:'lobby',action:'failed'});
+            if(!matches())return;
+            write({kind:'lobby',action:'failed'});
             announce(error.message);
         } finally {
             authorizedClick=false;
-            launching=false;
         }
     }
 
