@@ -47,18 +47,20 @@ function mountMultiplayerButton(element, panel, toggle) {
     const ping=document.createElement('span');
     ping.id='tab-ping';
     button.append(emblem,label,ping,grip);
-    function connection(state){
+    function connection(state, waitingFor){
         const {status,text,hint}=multiplayerConnection(state);
-        button.dataset.connection=status;
+        const delayed=!!(state.link && state.live && waitingFor);
+        button.dataset.connection=delayed&&status==='good'?'slow':status;
         ping.hidden=!text;
         if(ping.textContent!==text)ping.textContent=text;
-        const description=hint?'Мультиплеер · '+hint:'Мультиплеер';
+        const description=(hint?'Мультиплеер · '+hint:'Мультиплеер')+
+            (delayed?' · Ждём синхронизации с игроком «'+waitingFor+'»':'');
         button.title=description+'\n'+moveHint;
         button.setAttribute('aria-label',description);
     }
     connection({mode:'off'});
     element.append(button);
-    const key='geoplanetical-coop.position.v1';
+    let key='geoplanetical-coop.position.v1';
     const clamp=(n,max)=>Math.min(Math.max(0,n),Math.max(0,max));
     const edges=()=>({
         w: Math.max(0,element.host.clientWidth-button.offsetWidth-24),
@@ -94,6 +96,13 @@ function mountMultiplayerButton(element, panel, toggle) {
         button.style.top=Math.round(12+clamp(relative.y*h,h))+'px';
         placeWindow();
     }
+    button.addEventListener('gc-layout',e=>{
+        const next='geoplanetical-coop.position.v1'+(e.detail?'.map':'');
+        if(next===key)return;
+        key=next;
+        try{const pos=JSON.parse(localStorage.getItem(key));if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y))relative=pos}catch{}
+        layout();
+    });
     const remember=()=>{try{localStorage.setItem(key,JSON.stringify(relative))}catch{}};
     function move(left,top) {
         const {w,h}=edges();

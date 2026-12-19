@@ -1,7 +1,7 @@
 // A single FIFO owns the simulation. The game may emit events before the
 // response, so commands run one at a time and retain their originating seat.
 const threads = require('node:worker_threads');
-const engine = require('./engine127.cts');
+const engine = require('./engine128.cts');
 
 type Job = {
     sequence: number;
@@ -37,7 +37,13 @@ function start(game:string, onEvent:(seat:string, event:any)=>void, onFault:(mes
 
     function dispatch() {
         while (!stopped && !running && backlog.length) {
-            const next = backlog.shift()!;
+            // Critical commands can overtake read-only views from other
+            // seats. Never reorder writes, local requests or clock steps.
+            const priority=backlog.findIndex(j=>j.operation==='clock.setSpeed'||j.operation==='coop.answer'||
+                j.operation==='domain.call'&&(j.data as any)?.methodId==='proposePeace');
+            const canPass=priority>0&&backlog.slice(0,priority).every(j=>
+                j.seat!==backlog[priority].seat&&['view.snapshot','coop.info','coop.world'].includes(j.operation));
+            const next = backlog.splice(canPass?priority:0,1)[0];
             running = next;
             const envelope = {
                 type:'request', protocolVersion:2, requestId:next.sequence, sessionEpoch:0,
@@ -79,7 +85,7 @@ function start(game:string, onEvent:(seat:string, event:any)=>void, onFault:(mes
         finish(Error('Сессия закрыта.'), false);
         return worker.terminate();
     }
-    return {send, stop};
+    return {send, stop,memory:()=>worker.getHeapStatistics()};
 }
 
 if (threads.isMainThread) module.exports = {start, check:engine.check};

@@ -15,9 +15,13 @@ function adapters(){
   }
   return [...rows,{ip:'127.0.0.1',name:'Этот компьютер',mask:0xffffffff,broadcast:'127.0.0.1'}];
 }
-function key(code:string,password:string){
-  const token=String(code||'').replace(/[ -]/g,'').toUpperCase();
+function checkCode(code:string,password:string){
+  const token=String(code||'').trim().replace(/[ -]/g,'').toUpperCase();
   if(!/^[A-F0-9]{32}$/.test(token)||typeof password!=='string'||password.length>64)throw Error('Проверьте код сессии и пароль.');
+  return token;
+}
+function key(code:string,password:string){
+  const token=checkCode(code,password);
   return crypto.scryptSync(password,'Geoplanetical-Coop-5/'+token,16).toString('hex');
 }
 function invitation(address:string,code:string) {
@@ -60,11 +64,11 @@ function discover(report:(items:any[])=>void,only?:string){
   const seen=new Map(),sockets:any[]=[];
   const token=prefix+crypto.randomBytes(8).toString('hex');
   let done=false;
-  const finish=()=>{
+  const finish=(cancelled=false)=>{
     if(done)return;
     done=true;
     for(const s of sockets)try{s.close()}catch{}
-    report([...seen.values()]);
+    if(!cancelled)report([...seen.values()]);
   };
   for(const row of adapters()){
     if(only&&row.ip!==only)continue;
@@ -95,6 +99,6 @@ function discover(report:(items:any[])=>void,only?:string){
     });
   }
   const timer=setTimeout(finish,1100);
-  return ()=>{clearTimeout(timer);finish()};
+  return ()=>{clearTimeout(timer);finish(true)};
 }
-module.exports={announce,discover,signature,key,invitation,parseInvite};
+module.exports={announce,discover,signature,key,checkCode,invitation,parseInvite};

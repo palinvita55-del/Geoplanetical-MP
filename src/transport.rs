@@ -6,7 +6,7 @@ use ring::{
     hmac,
     rand::{SecureRandom, SystemRandom},
 };
-use std::io::{self, Read, Write};
+use std::io::{self, IoSlice, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
 
@@ -34,9 +34,25 @@ pub fn parse(input: &str) -> Result<[u8; 16]> {
     }
     Ok(key)
 }
+// TCP_NODELAY is enabled. Submit the header and body together so even tiny
+// replies don't need a separate four-byte write. Preserve partial writes.
+fn write_frame(out: &mut impl Write, data: &[u8]) -> Result<()> {
+    let prefix = (data.len() as u32).to_be_bytes();
+    let mut pending = &mut [IoSlice::new(&prefix), IoSlice::new(data)][..];
+    while !pending.is_empty() {
+        match out.write_vectored(pending) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => IoSlice::advance_slices(&mut pending, n),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
 pub struct Cipher {
     key: LessSafeKey,
     seq: u64,
+    congested: bool,
 }
 impl Cipher {
     fn take(&mut self) -> Result<Nonce> {
@@ -49,12 +65,20 @@ impl Cipher {
         if p.len() > MAX {
             return Err(io::Error::other("Слишком большой пакет"));
         }
-        let mut data = if p.len() >= 1024 {
-            let mut z = ZlibEncoder::new(vec![1], Compression::fast());
+        let mut data = if p.len() >= (if self.congested { 512 } else { 2048 }) {
+            let mut z = ZlibEncoder::new(
+                vec![1],
+                if self.congested {
+                    Compression::new(4)
+                } else {
+                    Compression::fast()
+                },
+            );
             z.write_all(p)?;
             z.finish()?
         } else {
-            let mut b = vec![0];
+            let mut b = Vec::with_capacity(1 + p.len() + aead::AES_256_GCM.tag_len());
+            b.push(0);
             b.extend_from_slice(p);
             b
         };
@@ -62,8 +86,12 @@ impl Cipher {
         self.key
             .seal_in_place_append_tag(nonce, Aad::empty(), &mut data)
             .map_err(|_| invalid())?;
-        s.write_all(&(data.len() as u32).to_be_bytes())?;
-        s.write_all(&data)
+        let start = std::time::Instant::now();
+        write_frame(s, &data)?;
+        if data.len() > 16384 {
+            self.congested = start.elapsed().as_millis() > 12;
+        }
+        Ok(())
     }
     pub fn read(&mut self, s: &mut TcpStream) -> Result<Vec<u8>> {
         let mut h = [0; 4];
@@ -110,7 +138,7 @@ pub fn handshake(s: &mut TcpStream, key: &[u8], host: bool) -> Result<(Cipher, C
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, key);
     let transcript =
-        |tag: u8| [b"Geoplanetical-Coop/1/27483098".as_slice(), &a, &b, &[tag]].concat();
+        |tag: u8| [b"Geoplanetical-Coop/1/27533061".as_slice(), &a, &b, &[tag]].concat();
     let tx = if host { 1 } else { 2 };
     let rx = 3 - tx;
     s.write_all(hmac::sign(&key, &transcript(tx)).as_ref())?;
@@ -126,6 +154,7 @@ pub fn handshake(s: &mut TcpStream, key: &[u8], host: bool) -> Result<(Cipher, C
         Cipher {
             key: LessSafeKey::new(k),
             seq: 0,
+            congested: false,
         }
     };
     s.set_read_timeout(Some(Duration::from_secs(90)))?;
@@ -135,6 +164,51 @@ pub fn handshake(s: &mut TcpStream, key: &[u8], host: bool) -> Result<(Cipher, C
 mod tests {
     use super::*;
     use std::net::TcpListener;
+    #[test]
+    fn write_frame_groups_prefix_and_handles_short_writes() {
+        struct Sink {
+            limit: usize,
+            writes: usize,
+            bytes: Vec<u8>,
+        }
+        impl Write for Sink {
+            fn write(&mut self, _: &[u8]) -> Result<usize> {
+                panic!("expected a vectored write")
+            }
+            fn write_vectored(&mut self, slices: &[IoSlice<'_>]) -> Result<usize> {
+                self.writes += 1;
+                if self.limit == 3 && self.writes == 1 {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let before = self.bytes.len();
+                self.bytes.extend(
+                    slices
+                        .iter()
+                        .flat_map(|slice| slice.iter())
+                        .take(self.limit),
+                );
+                Ok(self.bytes.len() - before)
+            }
+            fn flush(&mut self) -> Result<()> {
+                Ok(())
+            }
+        }
+        for (limit, expected_writes) in [(16, 1), (3, 4), (0, 1)] {
+            let mut sink = Sink {
+                limit,
+                writes: 0,
+                bytes: Vec::new(),
+            };
+            let result = write_frame(&mut sink, b"hello");
+            if limit == 0 {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WriteZero);
+            } else {
+                result.unwrap();
+                assert_eq!(sink.bytes, b"\x00\x00\x00\x05hello");
+            }
+            assert_eq!(sink.writes, expected_writes);
+        }
+    }
     #[test]
     fn roundtrip() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();

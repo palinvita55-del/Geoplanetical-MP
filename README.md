@@ -319,10 +319,18 @@
 
 ## Подробные материалы
 
-[120 функций и ограничения](https://github.com/palinvita55-del/Geoplanetical-MP/blob/v1.0.0-rc.9/ВОЗМОЖНОСТИ.md) · [Проверки для разработчиков](https://github.com/palinvita55-del/Geoplanetical-MP/blob/v1.0.0-rc.9/docs/TESTING.md) · [Галерея](docs/screenshots) · [Все выпуски](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
+[120 функций и ограничения](ВОЗМОЖНОСТИ.md) · [Проверки для разработчиков](https://github.com/palinvita55-del/Geoplanetical-MP/blob/v1.0.0-rc.9/docs/TESTING.md) · [Галерея](docs/screenshots) · [Все выпуски](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
 
-### Исходники и архив
+## Сборка из исходников
 
-Ветка `main` содержит код стабильной версии **0.5.1** для Geoplanetical 1.2.7. [Исходники и документация 0.5.1](https://github.com/palinvita55-del/Geoplanetical-MP/tree/v0.5.1) сохранены в теге этой версии.
+Для игры используйте архив win64. В нём сохранены четыре модуля для встроенной проверки в окне игры. Полный набор проверок, исходники лаунчера и настройки сборки входят в архив source. Распакуйте его в отдельный каталог. Если вы работаете с архивом исходников, выполните в этом каталоге `git init`, чтобы лаунчер распознал рабочую копию без ведомости релиза.
 
-Для разработки под **1.2.8** откройте [исходники rc.9 и инструкцию по сборке](https://github.com/palinvita55-del/Geoplanetical-MP/tree/v1.0.0-rc.9#сборка-из-исходников) или [ветку разработки](https://github.com/palinvita55-del/Geoplanetical-MP/tree/rollout/1.0). Для игры выберите архив **win64** в начале этой страницы.
+Для сборки лаунчера нужны Rust с поддержкой edition 2024 и инструменты MSVC. Для запуска поместите 64-разрядный Node.js 24.22.1 для Windows в `runtime/node.exe`. Готовый ZIP релиза уже содержит оба исполняемых файла.
+
+```powershell
+cargo test --locked --release
+cargo build --locked --release
+Copy-Item -LiteralPath .\target\release\geocoop.exe -Destination .\Geoplanetical-Coop.exe
+```
+
+В каталоге `src` находятся лаунчер и сетевой транспорт. В `web` расположены интерфейс, сетевые сессии и адаптер игры. В `tests` находятся проверки. Команды для их запуска и ожидаемые результаты собраны в `docs/TESTING.md` архива исходников. Сторонние лицензии доступны в [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) и [runtime/LICENSE](runtime/LICENSE).

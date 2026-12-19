@@ -30,6 +30,11 @@ try{
   assert.equal(locate(),fs.realpathSync(example));
   process.argv[process.argv.length-1]='%command%';
   assert.throws(()=>locate(),/Steam/);
+  process.argv.splice(-2,2,'--game',example);
+  assert.equal(locate(),fs.realpathSync(example));
+  process.argv[process.argv.length-1]=path.join(tmp,'absent');
+  assert.throws(()=>locate(),/--game/);
+  process.argv.splice(-2);
   console.log('PASS expanded launch path and failure on literal placeholder');
 
   const values={v:new Uint16Array([0,256,65535]),array:new Float32Array([1,0.5,-1]),list:new Set(['x']),time:new Date(1000),data:new Map([['q',3n]]),b:new Uint8Array([0,255,1]).buffer,n:NaN};

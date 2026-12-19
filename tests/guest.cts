@@ -49,7 +49,7 @@ async function check(page:any,game:string){
    const {address,code}=latest.invite;
    assert.match(code,/^[0-9A-F]{32}$/);assert.equal(address,'127.0.0.1:41941');
    if(observer){
-     await evalUi('$.querySelector("#tab").click();btn("Войти").click()');
+     await evalUi('$.querySelector("#tab").click();btn("Войти").click();$.querySelector("#lan-search").click()');
      await until('!!$.querySelector(".servers .server:enabled")','visible LAN server',15);
      await evalUi('$.querySelector(".servers .server").click();const pass=$.querySelector("#join-password");pass.value="тест";pass.dispatchEvent(new Event("input"));const user=$.querySelector("#nick");user.value="Гость";user.dispatchEvent(new Event("input"));btn("Подключиться").click()');
    }else if(party==='KPRF'){
@@ -127,7 +127,36 @@ async function check(page:any,game:string){
      const answer=await request('coop.answer',{offer:offer.id,decision:'accept'});assert.equal(answer.result.accepted,true);
      await until('sim?.readView("shell")?.wars?.length===0','guest sees peace',60);
    }
-   await request('clock.advanceDays',{days:1});
+   const checkSpeed=async(idx:number,label:string)=>{
+     // Wait for the confirmed speed and both native HUD indicators.
+     await until(`sim?.confirmedSpeedIdx===${idx}
+       && document.querySelector(".spd.active")?.dataset.s==="${idx}"
+       && document.body.classList.contains("sim-paused")===${idx===0}`,label,35);
+     assert.equal((await request('clock.pulse',{dtSeconds:0})).speedIdx,idx);
+   };
+   await request('clock.setSpeed',{speedIdx:2,manual:true});
+   await checkSpeed(2,'guest sees host speed 2');
+   await evalUi('return sim.setSpeed(0,{manual:true}).then(()=>true)');
+   await checkSpeed(0,'guest paused shared clock');
+   await evalUi('return sim.setSpeed(1,{manual:true}).then(()=>true)');
+   await checkSpeed(2,'guest resumed previous host speed');
+   await request('clock.setSpeed',{speedIdx:0,manual:true});
+   await checkSpeed(0,'guest sees host pause');
+   const advance=async(target:number)=>{
+     const deadline=Date.now()+30000;
+     do{
+       const result=await request('clock.advanceDays',{days:1});
+       if(result.advanced===1){
+         assert.equal(result.status.day,target);
+         return;
+       }
+       assert.equal(result.advanced,0);
+       assert.equal(result.status.day,target-1);
+       await d.wait(150);
+     }while(Date.now()<deadline);
+     throw Error('timeout waiting for guest ACK for day '+(target-1));
+   };
+   await advance(1);
    await until('sim?.day===1','guest follows host clock',60);
    if(process.argv.includes('--personal')){
      const before=await request('coop.info');
@@ -149,7 +178,7 @@ async function check(page:any,game:string){
      assert.ok(!files[0][4]);
      assert.deepEqual(await request('coop.info'),before);
      await evalUi('document.getElementById("saves-close").click()');
-     await request('clock.advanceDays',{days:1});
+     await advance(2);
      await until('sim?.day===2','live game continued to day 2 after local save',70);
    }
    log('PASS guest UI',party);

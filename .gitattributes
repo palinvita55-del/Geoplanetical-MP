@@ -4,3 +4,4 @@ mod/mod.json -text
 *.dll binary
 *.zip binary
 *.png binary
+*.cmd text eol=crlf

@@ -17,7 +17,7 @@ fn run() -> io::Result<i32> {
         return Err(io::Error::other("Распакуйте папку мода целиком."));
     }
     eprintln!(
-        "Geoplanetical Coop {} • 1.2.7\nОставьте это окно открытым до выхода из игры.",
+        "Geoplanetical MULTIPLAYER {} • 1.2.8\nОставьте это окно открытым до выхода из игры.",
         env!("CARGO_PKG_VERSION")
     );
     let mut child = Command::new(runtime)
@@ -34,8 +34,19 @@ fn run() -> io::Result<i32> {
     app::serve(child.stdout.take().unwrap(), child.stdin.take().unwrap());
     Ok(child.wait()?.code().unwrap_or(1))
 }
+// Only the outer launcher restarts. A delegated version hands the
+// request back to the base launcher so it can resolve active.json again.
+const RESTART: i32 = 75;
 fn main() -> ExitCode {
-    match run() {
+    let delegated = env::args_os().skip(1).any(|arg| arg == "--here");
+    let result = loop {
+        match run() {
+            Ok(RESTART) if delegated => return ExitCode::from(RESTART as u8),
+            Ok(RESTART) => continue,
+            result => break result,
+        }
+    };
+    match result {
         Ok(0) => ExitCode::SUCCESS,
         r => {
             if let Err(e) = r {
