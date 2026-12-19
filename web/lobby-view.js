@@ -1,4 +1,4 @@
-function buildLobby({translate,node,btn,line,send,announce,room,close,selector,chat,content,details,backup}) {
+function buildLobby({t,node,btn,line,send,announce,room,close,selector,chat,content,details,backup}) {
     const say=(action, fields={})=>send({kind:'lobby',action,...fields});
     const owner=()=>room().mode==='host';
     const self=()=>room().people?.find(p=>p.id===room().self);
@@ -7,15 +7,15 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     const roster=node('div','','roster');
     roster.id='players';
     const count=node('span','','count');
-    const headline=line(node('h3','Участники'),count);
+    const headline=line(node('h3',t('Участники')),count);
 
     const search=node('input');
-    search.type='search'; search.id='search';search.placeholder='Поиск страны…';
-    search.setAttribute('aria-label','Поиск страны');
+    search.type='search'; search.id='search';search.placeholder=t('Поиск страны…');
+    search.setAttribute('aria-label',t('Поиск страны'));
     search.autocomplete='off';
     const country=node('select'),party=node('select');
     country.id='country';party.id='party';
-    const countries=node('label','Страна');
+    const countries=node('label',t('Страна'));
     countries.htmlFor='country';countries.append(search,country);
     const filters=node('details','','filters'),region=node('select'),size=node('select'),wealth=node('select'),exclude=node('input');
     const regions={
@@ -25,41 +25,41 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         'Америка':'AG AR BS BB BZ BO BR CA CL CO CR CU DM DO EC SV GD GT GY HT HN JM MX NI PA PY PE KN LC VC SR TT US UY VE GL PR',
         'Океания':'AU FJ KI MH FM NR NZ PW PG WS SB TO TV VU NC'
     };
-    region.add(new Option('Все части света',''));
-    for(const k of Object.keys(regions))region.add(new Option(k,k));
-    for(const [menu,title,values]of [[size,'Население, млн',[1,10,50,100]],[wealth,'ВВП на душу, тыс.',[5,15,30,50]]]){
+    region.add(new Option(t('Все части света'),''));
+    for(const k of Object.keys(regions))region.add(new Option(t(k),k));
+    for(const [menu,title,values]of [[size,t('Население, млн'),[1,10,50,100]],[wealth,t('ВВП на душу, тыс.'),[5,15,30,50]]]){
         menu.add(new Option(title,'0'));
-        for(const n of values)menu.add(new Option('от '+n,n));
+        for(const n of values)menu.add(new Option(t('от ')+n,n));
         menu.onchange=filterChanged;
     }
     region.onchange=filterChanged;
-    exclude.placeholder='Исключить · RU, UA или название';
+    exclude.placeholder=t('Исключить · RU, UA или название');
     const available=()=>selector.options(search.value).filter(c=>(!region.value||regions[region.value].split(' ').includes(c.code))&&
         (c.pop||0)>=+size.value&&(!+wealth.value||1000*c.gdp/c.pop>=+wealth.value));
     function occupied(k,id){return (room().people||[]).filter(p=>(p.key||p.choice?.key)===k&&(!id||(p.party||p.choice?.party)===id)).length}
-    const random=btn('Случайная',()=>{
+    const random=btn(t('Случайная'),()=>{
         const skip=exclude.value.toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
         const pool=available().filter(c=>!occupied(c.key)&&!skip.some(t=>c.code.toLowerCase()===t||c.name.toLowerCase().includes(t)||c.key===t)&&
            !room().board?.rules?.reservations?.some(r=>r.key===c.key&&r.id!==room().self));
-        if(!pool.length)return announce('Нет свободных стран с такими фильтрами.');
+        if(!pool.length)return announce(t('Нет свободных стран с такими фильтрами.'));
         fillCountries('');country.value=pool[Math.floor(Math.random()*pool.length)].key;country.onchange();
     },'small');
-    filters.append(node('summary','Фильтры и случайная страна'),line(region,size,wealth),line(exclude,random));
-    const parties=node('label','Роль и партия');
+    filters.append(node('summary',t('Фильтры и случайная страна')),line(region,size,wealth),line(exclude,random));
+    const parties=node('label',t('Роль и партия'));
     parties.htmlFor='party';parties.append(party);
     const pick=node('div','','selection');
-    const ready=btn('Готов',()=>{
+    const ready=btn(t('Готов'),()=>{
         const me=self();
         if(!ready.disabled&&matches(me?.choice))say('ready',{choice:me.choice,value:!me.ready});
     },'main fill');
     ready.id='ready';
-    const start=btn('Начать игру',()=>{
+    const start=btn(t('Начать игру'),()=>{
         if(!start.disabled&&room().canStart&&matches(self()?.choice))say('start');
     },'main fill');
     start.id='launch';
     const observe=node('input');observe.type='checkbox';observe.id='observer';
     const watching=node('label','','check');
-    watching.append(observe,node('span','Наблюдатель · без страны и партии'));
+    watching.append(observe,node('span',t('Наблюдатель · без страны и партии')));
     watching.hidden=owner();
     observe.onchange=()=>{
         search.value='';querying=false;
@@ -69,45 +69,45 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     pick.append(watching,countries,parties,filters,line(ready,start));
 
     const description=node('small');
-    const load=btn('Загрузить сохранение',()=>{
+    const load=btn(t('Загрузить сохранение'),()=>{
         const action=document.getElementById('btn-load');
         if(!action || action.disabled || action.classList.contains('hidden')) {
             close();
-            announce('Загрузите сохранение через главное меню игры.');
+            announce(t('Загрузите сохранение через главное меню игры.'));
             return;
         }
         close();
         action.click();
     },'subtle small');
-    const personal=btn('Сохранить для себя',()=>{
+    const personal=btn(t('Сохранить для себя'),()=>{
         const action=document.getElementById('po-save');
-        if(!room().link)return announce('Сначала восстановите связь с ведущим.');
-        if(!action || action.disabled)return announce('Откройте сохранения в меню игры клавишей Esc.');
+        if(!room().link)return announce(t('Сначала восстановите связь с ведущим.'));
+        if(!action || action.disabled)return announce(t('Откройте сохранения в меню игры клавишей Esc.'));
         close();
         action.click();
     },'main');
     personal.id='save-personal';
-    const stop=btn('Вернуться в лобби',()=>say('unwatch'),'main');
+    const stop=btn(t('Вернуться в лобби'),()=>say('unwatch'),'main');
     stop.id='stop-observing';
     const left=node('div','','column');
-    const restore=btn('Обновить состояние карты',()=>send({kind:'resync'}),'small');
+    const restore=btn(t('Обновить состояние карты'),()=>send({kind:'resync'}),'small');
     restore.id='resync';
     const storage=node('div','','storage');
-    const capture=btn('Резервная копия',()=>backup.capture(),'main');
+    const capture=btn(t('Резервная копия'),()=>backup.capture(),'main');
     capture.id='make-backup';
     const policy=node('select');policy.id='backup-period';
-    policy.setAttribute('aria-label','Период резервного копирования');
-    for(const n of [0,7,30,90])policy.add(new Option(n?'Каждые '+n+' дн.':'Вручную',String(n)));
+    policy.setAttribute('aria-label',t('Период резервного копирования'));
+    for(const n of [0,7,30,90])policy.add(new Option(n?t('Каждые {0} дн.',n):t('Вручную'),String(n)));
     policy.value=String(backup.interval());
     policy.onchange=()=>backup.configure(Number(policy.value));
     const backupStatus=node('small');
     backup.render(()=>{backupStatus.textContent=backup.label();capture.disabled=backup.busy()});
-    storage.append(node('h3','Резервные копии'),line(capture,policy),backupStatus);
+    storage.append(node('h3',t('Резервные копии')),line(capture,policy),backupStatus);
     const previousSeats=node('details');
     left.append(headline,roster,previousSeats,pick,personal,storage,restore,description,stop,load);
     const cols=node('div','','columns');
     cols.append(left,chat.area);
-    const exit=btn('Выйти',()=>send({kind:'leave'}),'small subtle');
+    const exit=btn(t('Выйти'),()=>send({kind:'leave'}),'small subtle');
     const note=node('small');
     const bottom=line(note,exit);bottom.id='bottom';
     content.replaceChildren(invite,cols,bottom);
@@ -117,7 +117,7 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         // Keep the confirmed choice visible even if a filter excludes it.
         const current=selector.countries.get(selected);
         if(current&&!querying&&!list.some(c=>c.key===selected))list.unshift(current);
-        const prompt=list.length?'Выберите страну':selector.countries.size?'Нет совпадений':'Получаем список стран…';
+        const prompt=list.length?t('Выберите страну'):selector.countries.size?t('Нет совпадений'):t('Получаем список стран…');
         country.replaceChildren(new Option(prompt,''));
         country.options[0].disabled=true;
         for(const row of list)country.add(new Option(row.name+(occupied(row.key)?' · '+occupied(row.key):''),row.key));
@@ -127,7 +127,7 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     function fillParties(choice) {
         const entry=selector.countries.get(choice?.key);
         party.replaceChildren();
-        if(!entry)party.add(new Option('Сначала выберите страну',''));
+        if(!entry)party.add(new Option(t('Сначала выберите страну'),''));
         else {
             const ids=[entry.government,...entry.parties.filter(id=>id!==entry.government)];
             for(const id of ids)party.add(new Option(selector.partyName(entry.key,id)+(occupied(entry.key,id)?' · '+occupied(entry.key,id):''),id));
@@ -181,15 +181,15 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     function inviteField(label,text) {
         const box=node('label',label);
         const value=node('code',text);
-        value.title='Нажмите, чтобы скопировать';
+        value.title=t('Нажмите, чтобы скопировать');
         value.tabIndex=0;
         value.setAttribute('role','button');
         value.onclick=async()=>{
-            try {await navigator.clipboard.writeText(text);announce('Скопировано')}
+            try {await navigator.clipboard.writeText(text);announce(t('Скопировано'))}
             catch {
                 const range=document.createRange();range.selectNodeContents(value);
                 const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-                announce('Скопируйте выделенный текст сочетанием Ctrl+C.');
+                announce(t('Скопируйте выделенный текст сочетанием Ctrl+C.'));
             }
         };
         value.onkeydown=e=>{if(e.key==='Enter')value.click()};
@@ -200,9 +200,9 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
       for(const player of room().people||[]){
         const field=rtt.get(player.id);
         if(!field)continue;
-        field.textContent=!player.online?'—':player.id==='0'?'Хост':player.ping?player.ping+' мс':'…';
+        field.textContent=!player.online?'—':player.id==='0'?t('Хост'):player.ping?player.ping+t(' мс'):'…';
         field.classList.toggle('away',player.lag>=3||player.ping>=250);
-        field.title=player.lag?'Отставание в игровых днях · '+player.lag:'Время отклика';
+        field.title=player.lag?t('Отставание в игровых днях · {0}',player.lag):t('Время отклика');
       }
     }
     function banner(data){
@@ -222,28 +222,28 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         const people=state.people||[];
         invite.hidden=!owner()||!state.invite;
         if(!invite.hidden && !invite.childElementCount){
-            const copy=btn('Скопировать приглашение',async()=>{
+            const copy=btn(t('Скопировать приглашение'),async()=>{
               const value=room().invite?.combined;
               if(!value)return;
-              try{await navigator.clipboard.writeText(value);announce('Приглашение скопировано. Пароль передайте отдельно.')}
+              try{await navigator.clipboard.writeText(value);announce(t('Приглашение скопировано. Пароль передайте отдельно.'))}
               catch{
                 let field=invite.querySelector('input');
                 if(!field){field=node('input');field.readOnly=true;invite.append(field)}
-                field.value=value;field.focus();field.select();announce('Нажмите Ctrl+C');
+                field.value=value;field.focus();field.select();announce(t('Нажмите Ctrl+C'));
               }
             },'small');
             copy.id='invite-copy';
-            if(state.invite.address.startsWith('steam:'))invite.append(btn('Пригласить друзей Steam',()=>send({kind:'steam-invite'}),'small'));
-            invite.append(inviteField('Адрес ведущего',state.invite.address),inviteField('Код сессии',state.invite.code),copy);
+            if(state.invite.address.startsWith('steam:'))invite.append(btn(t('Пригласить друзей Steam'),()=>send({kind:'steam-invite'}),'small'));
+            invite.append(inviteField(t('Адрес ведущего'),state.invite.address),inviteField(t('Код сессии'),state.invite.code),copy);
         }
         const away=people.filter(p=>!p.online).length;
-        count.textContent=(away?'Без связи '+away+' · ':'')+people.length+' / '+(state.server?.limit||8);
-        count.title='Занято мест с учётом отключившихся участников';
+        count.textContent=(away?t('Без связи {0}',away)+' · ':'')+people.length+' / '+(state.server?.limit||8);
+        count.title=t('Занято мест с учётом отключившихся участников');
         previousSeats.hidden=!state.previous?.length;
         if(!previousSeats.hidden){
-           previousSeats.replaceChildren(node('summary','Состав при сохранении'));
+           previousSeats.replaceChildren(node('summary',t('Состав при сохранении')));
            for(const old of state.previous){
-              const role=old.observer?'Наблюдатель':(selector.countries.get(old.key)?.name||old.key)+' / '+selector.partyName(old.key,old.party);
+              const role=old.observer?t('Наблюдатель'):(selector.countries.get(old.key)?.name||old.key)+' / '+selector.partyName(old.key,old.party);
               previousSeats.append(node('small',old.name+' · '+role));
            }
         }
@@ -256,20 +256,20 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
             const role=p.party||p.choice?.party;
             const data=selector.countries.get(key);
             const titles=node('div','','name');
-            const title=p.name+(p.id==='0'?' · ведущий':'')+(mine?' · вы':'');
-            const subtitle=p.observer?'Наблюдатель':key?(data?.name||key)+' / '+selector.partyName(key,role):'Выбирает роль';
+            const title=p.name+(p.id==='0'?t(' · ведущий'):'')+(mine?t(' · вы'):'');
+            const subtitle=p.observer?t('Наблюдатель'):key?(data?.name||key)+' / '+selector.partyName(key,role):t('Выбирает роль');
             titles.append(node('strong',title,mine?'me':''),node('small',subtitle));
             titles.title=title+' — '+subtitle;
-            const status=p.waiting?'Ждёт допуска':!p.online?'Нет связи':p.inGame?(p.observer?'Смотрит':'В игре'):p.ready?loading||state.live?'Входит…':'Готов':'Не готов';
+            const status=p.waiting?t('Ждёт допуска'):!p.online?t('Нет связи'):p.inGame?(p.observer?t('Смотрит'):t('В игре')):p.ready?loading||state.live?t('Входит…'):t('Готов'):t('Не готов');
             const badge=node('span',status,'status '+(!p.online?'away':p.ready?'good':'waiting'));
             const ms=node('small','','rtt');rtt.set(p.id,ms);
             const row=line(banner(data),titles,ms,badge);
             if(mine)row.classList.add('mine');
             if(owner()&&!mine&&!loading){
                 const remove=btn('×',()=>{
-                    if(confirm('Удалить игрока «'+p.name+'» из сессии?'))send({kind:'kick',id:p.id});
+                    if(confirm(t('Удалить игрока «{0}» из сессии?',p.name)))send({kind:'kick',id:p.id});
                 },'small subtle');
-                remove.title='Убрать игрока';remove.setAttribute('aria-label','Убрать '+p.name);row.append(remove);
+                remove.title=t('Убрать игрока');remove.setAttribute('aria-label',t('Убрать {0}',p.name));row.append(remove);
             }
             roster.append(row);
         }
@@ -292,27 +292,27 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
         personal.disabled=locked;
         search.disabled=locked||observe.checked;country.disabled=locked||observe.checked||!selector.countries.size;
         random.disabled=country.disabled;
-        ready.textContent=translate(me?.ready?'Снять готовность':state.live?(observe.checked?'Начать наблюдение':'Готов'):'Готов');
+        ready.textContent=(me?.ready?t('Снять готовность'):state.live?(observe.checked?t('Начать наблюдение'):t('Готов')):t('Готов'));
         ready.setAttribute('aria-pressed',String(!!me?.ready));
         ready.classList.toggle('main',!me?.ready);
         start.hidden=!owner()||state.live;
         updateActions();
         const connected=state.link;
         const readyCount=people.filter(p=>p.ready&&p.online).length;
-        description.textContent=me?.waiting?'Ожидайте подтверждения входа ведущим.':!connected?'Восстанавливаем соединение…':inGame?
-            (me?.observer?'Вращайте глобус мышью. Наведите курсор на территорию для просмотра сведений.':owner()?'Вы управляете временем и загружаете общую кампанию. Гости могут делать личные копии.':
-              'Выберите имя и сохраните игру на этом компьютере. Чтобы продолжить в одиночку, загрузите копию из главного меню вне лобби.'):
-            loading?'Ведущий загружает кампанию…':observe.checked?'Откроется общая карта мира. Вам доступны наблюдение и чат.':state.live?'После подтверждения вы войдёте в действующую кампанию.':
-            'Можно выбрать одну страну вдвоём и играть за одну или разные партии.';
+        description.textContent=me?.waiting?t('Ожидайте подтверждения входа ведущим.'):!connected?t('Восстанавливаем соединение…'):inGame?
+            (me?.observer?t('Вращайте глобус мышью. Наведите курсор на территорию для просмотра сведений.'):owner()?t('Вы управляете временем и загружаете общую кампанию. Гости могут делать личные копии.'):
+              t('Выберите имя и сохраните игру на этом компьютере. Чтобы продолжить в одиночку, загрузите копию из главного меню вне лобби.')):
+            loading?t('Ведущий загружает кампанию…'):observe.checked?t('Откроется общая карта мира. Вам доступны наблюдение и чат.'):state.live?t('После подтверждения вы войдёте в действующую кампанию.'):
+            t('Можно выбрать одну страну вдвоём и играть за одну или разные партии.');
         const disconnected=state.mode==='join'&&!connected;
-        note.textContent=disconnected?'Можно дождаться подключения или выйти из лобби.':
-            state.live?inGame?(me?.observer?'Режим наблюдения':'Для выхода вернитесь в главное меню.'):'Кампания уже началась':
-            'Готовы '+readyCount+' из '+people.length+(state.canStart&&!owner()?' · Ждём ведущего':'');
+        note.textContent=disconnected?t('Можно дождаться подключения или выйти из лобби.'):
+            state.live?inGame?(me?.observer?t('Режим наблюдения'):t('Для выхода вернитесь в главное меню.')):t('Кампания уже началась'):
+            t('Готовы {0} из {1}',readyCount,people.length)+(state.canStart&&!owner()?t(' · Ждём ведущего'):'');
         // A dropped boot reply can leave the host's seat ahead of the local menu.
         const stranded=state.mode==='join'&&me?.inGame&&!me.observer&&!details()&&
             document.getElementById('screen-menu')?.classList.contains('active');
         exit.hidden=!disconnected&&!stranded&&(inGame||loading);
-        exit.textContent=translate(owner()?'Закрыть сессию':'Выйти из лобби');
+        exit.textContent=(owner()?t('Закрыть сессию'):t('Выйти из лобби'));
         const resume=document.getElementById('btn-load');
         load.hidden=!owner()||state.live||loading||!document.getElementById('screen-menu')?.classList.contains('active')||
             !resume||resume.classList.contains('hidden');
@@ -321,5 +321,14 @@ function buildLobby({translate,node,btn,line,send,announce,room,close,selector,c
     }
     function refresh(){update(true)}
     refresh();
-    return {update,refresh,metrics};
+    function snapshot(){
+        return {search:search.value,region:region.value,size:size.value,wealth:wealth.value,
+            exclude:exclude.value,open:filters.open,top:roster.scrollTop,chat:chat.scrollTop()};
+    }
+    function restoreDraft(draft){
+        search.value=draft.search;region.value=draft.region;size.value=draft.size;
+        wealth.value=draft.wealth;exclude.value=draft.exclude;filters.open=draft.open;
+        filterChanged();roster.scrollTop=draft.top;chat.scrollTop(draft.chat);
+    }
+    return {update,refresh,metrics,snapshot,restoreDraft};
 }

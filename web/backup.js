@@ -1,5 +1,5 @@
 // The normal local game API writes each backup as a standalone .gsav.
-function coopBackups({room,announce}){
+function coopBackups({room,announce,t=s=>s,i18n={message:s=>s}}){
   const key='geoplanetical-coop.backups.v5';
   let data={},running=false,session=null,day=0,stamp=0,from=0,nextRetry=0;
   let changed=()=>{};
@@ -8,7 +8,7 @@ function coopBackups({room,announce}){
     if(saved&&typeof saved==='object'&&!Array.isArray(saved))data=saved;
   }catch{}
   const persist=()=>{try{localStorage.setItem(key,JSON.stringify(data))}catch{
-    announce('Не удалось записать настройки и список резервных копий. Проверьте копии в меню загрузки.');
+    announce(t('Не удалось записать настройки и список резервных копий. Проверьте копии в меню загрузки.'));
   }};
   const interval=()=>[0,7,30,90].includes(data.interval)?data.interval:30;
   const owner=()=>room().mode==='host'&&room().live&&room().link;
@@ -33,17 +33,17 @@ function coopBackups({room,announce}){
       const meta=snap.meta;
       const name='Coop-D'+meta.inGameDay+'-'+crypto.randomUUID().slice(0,8);
       const result=await api.write(name,snap.artifact,meta,{overwrite:false,collisionPolicy:'unique-name'});
-      if(!result?.ok)throw Error(result?.error?.message||result?.message||'Не удалось записать резервную копию.');
+      if(!result?.ok)throw Error(result?.error?.message||result?.message||t('Не удалось записать резервную копию.'));
       written=true;
       if(sim===window.__geo?.getSim?.()){from=meta.inGameDay;stamp=Date.now()}
       data.last=result.id||name;
-      announce('Резервная копия готова · '+data.last);
+      announce(t('Резервная копия готова · {0}',data.last));
       persist();
       if(!automatic)return;
       // Retire only auto-generated slots whose original size and timestamp
       // still match. Renamed or overwritten slots belong to the user.
       const list=await api.list();
-      if(!list?.ok||!Array.isArray(list.saves))throw Error('Список сохранений недоступен.');
+      if(!list?.ok||!Array.isArray(list.saves))throw Error(t('Список сохранений недоступен.'));
       // Older versions mixed manual and scheduled copies. Do not guess
       // which of those files the user intended to keep.
       const keep=Array.isArray(data.slots)?data.slots.filter(r=>r?.automatic===true):[];
@@ -66,16 +66,17 @@ function coopBackups({room,announce}){
       }
       data.slots=retained;
       persist();
-      if(failed)announce('Не удалось убрать часть старых автокопий. Повторим при следующей записи.');
+      if(failed)announce(t('Не удалось убрать часть старых автокопий. Повторим при следующей записи.'));
     }catch(error){
        if(!written&&sim===window.__geo?.getSim?.())nextRetry=Date.now()+60000;
-       announce((written?'Копия сохранена. Не удалось завершить очистку. ':'Ошибка резервного копирования. ')+String(error?.message||error).slice(0,130));
+       const detail=i18n.message(String(error?.message||error)).slice(0,130);
+       announce(written?t('Копия сохранена. Не удалось завершить очистку. ')+detail:t('Ошибка резервного копирования. {0}',detail));
     }finally{running=false;changed()}
   }
   return {tick,capture,interval,
     configure(n){data.interval=n;from=day;stamp=Date.now();persist()},
     render(fn){changed=fn;fn()},
-    label:()=>running?'Записываем…':'Ручные .gsav остаются в меню загрузки. Автоматические · 3 на кампанию.'+
-      (data.last?' Последняя копия · '+data.last:''),
+    label:()=>running?t('Записываем…'):t('Ручные .gsav остаются в меню загрузки. Автоматические · 3 на кампанию.')+
+      (data.last?t(' Последняя копия · ')+data.last:''),
     busy:()=>running};
 }

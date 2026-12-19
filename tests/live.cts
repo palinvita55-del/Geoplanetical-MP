@@ -2,7 +2,7 @@ const {wait}=require('../web/desktop.cts'),assert=require('node:assert/strict');
 const {spawn}=require('node:child_process'),path=require('node:path'),readline=require('node:readline');
 const {createRoom}=require('../web/room.cts');
 const log=(...s:any[])=>console.error('TEST',...s);
-async function check(page:any,game:string){
+async function check(page:any,game:string,mods:any[]=[]){
  let guestDay:number|undefined,syncQueued=false,syncing=false,syncError:unknown;
  const evalUi=async(s:string)=>(await page.evaluate('(()=>{const $=document.getElementById("geoplanetical-coop").shadowRoot;const btn=text=>[...$.querySelectorAll("button")].find(b=>b.textContent===text); const sim=window.__geo?.getSim(); '+s+'})()')).value;
  const until=async(s:string,label:string,limit=120)=>{
@@ -53,7 +53,7 @@ async function check(page:any,game:string){
      if(fn){pending.delete(m.requestId);fn(m)}
    }
    if(packet.kind==='note')log('remote note',packet.text);
- });
+ },{mods}); // Both local seats use the same installed game and active content.
  readline.createInterface({input:child.stdout}).on('line',(s:string)=>peer.network(JSON.parse(s)));
  const request=(command:string,payload:any={}):Promise<any>=>new Promise<any>((yes,no)=>{
    const requestId=++seq,timer=setTimeout(()=>no(Error('No remote answer '+command)),45000);
@@ -101,6 +101,13 @@ async function check(page:any,game:string){
    assert.ok(await evalUi('return $.querySelector("#room-window").hidden && !!localStorage.getItem("geoplanetical-coop.position.v1")'));
    await evalUi('$.querySelector("#tab").click()');
    await wait(200);
+   await evalUi('$.querySelector("#options").click()');
+   for(const [code,caption] of [['de','Sitzung öffnen'],['zh','创建房间'],['en','Open session'],['ru','Открыть сессию']]){
+      const actual=await evalUi('const s=$.querySelector("#language");s.value='+JSON.stringify(code)+';s.dispatchEvent(new Event("change"));return $.querySelector("#connect").textContent');
+      assert.equal(actual,caption);
+   }
+   await evalUi('$.querySelector("#options").click()');
+   log('language switching passed');
    await evalUi('const s=$.querySelector("#adapter");s.value="127.0.0.1";s.dispatchEvent(new Event("change"))');
    assert.equal(await evalUi('return $.querySelector(".gc-brand").textContent'),'Geoplanetical MULTIPLAYER');
    if(process.argv.includes('--capture')){

@@ -92,7 +92,7 @@ h3,.eyebrow {color:var(--brass-2);text-transform:uppercase;letter-spacing:.13em;
 #chat {min-width:0;padding-left:18px;border-left:1px solid var(--hairline-2);display:flex;flex-direction:column;gap:10px}
 #history {position:relative;min-height:178px;flex:1;background:var(--well);border-radius:var(--r-cell);box-shadow:var(--sunk);border:1px solid var(--hairline)}
 #messages {position:absolute;inset:0;overflow:auto;scrollbar-width:thin;user-select:text;padding:4px 12px;overflow-wrap:anywhere}
-#messages:empty:before {content:'Напишите первым';position:absolute;inset:0;display:grid;place-items:center;color:var(--text-3)}
+#messages:empty:before {content:attr(data-empty);position:absolute;inset:0;display:grid;place-items:center;color:var(--text-3)}
 #messages article {padding:8px 0;border-bottom:1px solid var(--hairline)}
 #messages article:last-child {border-bottom:none}
 #messages b {font-weight:600;color:var(--steel-2)}
@@ -128,6 +128,9 @@ h3,.eyebrow {color:var(--brass-2);text-transform:uppercase;letter-spacing:.13em;
 .tools {font-size:20px;padding:2px 6px}
 #settings,.storage {display:grid;gap:8px;padding:11px 12px;background:var(--well);border-radius:var(--r-cell);border:1px solid var(--hairline)}
 #settings {margin-bottom:13px}
+#language {width:auto;min-width:145px}
+:host(:lang(zh)) {font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+:host(:lang(zh)) h3 {letter-spacing:.04em}
 #options[data-upgrade] {color:var(--brass-2);position:relative}
 #options[data-upgrade]:after {content:"";position:absolute;top:3px;right:1px;width:7px;height:7px;border-radius:50%;
   background:var(--pos-2,#9eca8a);box-shadow:0 0 0 2px var(--surface)}

@@ -1,14 +1,17 @@
 // The menu supplies localized names. The host supplies playable ids and
 // their valid parties, so two clients may share a country or an exact role.
-function createCampaignSelector(room, write, close, announce, lang) {
+function createCampaignSelector(room, write, close, announce, i18n={locale:'ru',t:s=>s}) {
+    const {t}=i18n;
     const countries = new Map();
-    const regions = new Intl.DisplayNames([['en','fr'].includes(lang)?lang:'ru'], {type:'region'});
-    const normalize = s => String(s || '').toLocaleLowerCase('ru').replaceAll('ё','е').trim();
+    let entries=[];
+    const normalize = s => String(s || '').toLocaleLowerCase(i18n.locale).replaceAll('ё','е').trim();
     const titles = {
         '643': {ER:'Единая Россия', KPRF:'КПРФ', LDPR:'ЛДПР', SR:'Справедливая Россия'},
         '804': {SN:'Слуга народа', ES:'Европейская солидарность', BAT:'Батькивщина'}
     };
     function catalog(items) {
+        entries=items;
+        const regions = new Intl.DisplayNames([i18n.locale], {type:'region'});
         countries.clear();
         const features = new Map((window.__geo?.world?.features || []).map(f=>[String(f.__key),f]));
         for (const row of items) {
@@ -24,8 +27,9 @@ function createCampaignSelector(room, write, close, announce, lang) {
         }
     }
     function partyName(key, id) {
-        const label = titles[key]?.[id] || id;
-        return countries.get(key)?.government === id ? 'Правительство · '+label : label;
+        const title=titles[key]?.[id];
+        const label=title?t(title):id;
+        return countries.get(key)?.government === id ? t('Правительство · {0}',label) : label;
     }
     function options(query) {
         const needle=normalize(query);
@@ -39,7 +43,7 @@ function createCampaignSelector(room, write, close, announce, lang) {
             return tokens.some(word=>word.startsWith(needle))?3:4;
         };
         return [...countries.values()].filter(c => words.every(w=>c.terms.includes(w)))
-            .sort((a,b)=>score(a)-score(b)||a.name.localeCompare(b.name, 'ru'));
+            .sort((a,b)=>score(a)-score(b)||a.name.localeCompare(b.name, i18n.locale));
     }
 
     let launch = 0, authorizedClick = false;
@@ -57,16 +61,16 @@ function createCampaignSelector(room, write, close, announce, lang) {
                 (!me.key||me.returning) && me.choice?.key===choice.key && me.choice.party===choice.party;
         };
         try {
-            if (window.__geo?.getSim?.()) throw Error('Для смены кампании вернитесь в главное меню.');
+            if (window.__geo?.getSim?.()) throw Error(t('Для смены кампании вернитесь в главное меню.'));
             if (!find('screen-setup')?.classList.contains('active')) {
-                if (!find('screen-menu')?.classList.contains('active')) throw Error('Откройте главное меню игры.');
+                if (!find('screen-menu')?.classList.contains('active')) throw Error(t('Откройте главное меню игры.'));
                 find('btn-new').click();
                 await sleep(680);
             }
             if (!matches()) return;
             const ui=window.__geo.ui;
             const data=ui._suByKey?.get(choice.key);
-            if(!data)throw Error('Выбранная страна недоступна на этом компьютере.');
+            if(!data)throw Error(t('Выбранная страна недоступна на этом компьютере.'));
             ui._suPick(data);
             if(ui._suPreview?.governmentPartyId===choice.party)ui._suChooseRole('government');
             else {
@@ -77,7 +81,7 @@ function createCampaignSelector(room, write, close, announce, lang) {
             for(let attempt=0;attempt<24 && start?.disabled && matches();attempt++)await sleep(100);
             if(!matches())return;
             if(!start || start.disabled || ui.setupPlayerControlIntent()?.partyId!==choice.party)
-                throw Error('Выбранная партия недоступна. Проверьте версии игры у участников.');
+                throw Error(t('Выбранная партия недоступна. Проверьте версии игры у участников.'));
             authorizedClick=true;
             close();
             start.click();
@@ -95,8 +99,8 @@ function createCampaignSelector(room, write, close, announce, lang) {
         if (room().mode==='off' || authorizedClick) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        announce('Выберите роль и подтвердите готовность в окне «Мультиплеер».');
+        announce(t('Выберите роль и подтвердите готовность в окне «Мультиплеер».'));
     }, true);
 
-    return {catalog, options, countries, partyName, begin};
+    return {catalog, localize:()=>catalog(entries), options, countries, partyName, begin};
 }

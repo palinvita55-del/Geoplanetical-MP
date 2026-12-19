@@ -1,12 +1,20 @@
 // Use the game's existing globe as a public map. The spectator never starts
 // a local campaign, opens country setup or holds a simulation port.
-function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce,tab}) {
+function worldObserver({i18n,t,el,node,btn,line,selector,shown,setVisible,room,announce,tab}) {
     const top=node('section'),clock=node('strong'),timing=node('small'),wars=node('details'),count=node('summary'),list=node('div');
     const place=node('section'),name=node('strong'),population=node('span');
-    const dateFormat=new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
-    const number=new Intl.NumberFormat('ru',{maximumFractionDigits:2});
+    const heading=node('h3');
+    let dateFormat,number;
+    function localize(){
+        heading.textContent=t('Наблюдение');
+        dateFormat=new Intl.DateTimeFormat(i18n.locale,{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+        number=new Intl.NumberFormat(i18n.locale,{maximumFractionDigits:2});
+        if(world)draw(world);
+        else if(prior)clock.textContent=t('Получаем карту…');
+        updateTiming();
+    }
     top.id='world-bar';top.hidden=true;clock.id='world-date';wars.id='world-wars';
-    wars.append(count,list);top.append(node('h3','Наблюдение'),clock,timing,wars);
+    wars.append(count,list);top.append(heading,clock,timing,wars);
     place.id='world-place';place.hidden=true;place.append(name,population);
     el.append(top,place);
     const frames=[],events=[];
@@ -15,7 +23,7 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
     const title=k=>selector.countries.get(k)?.name||nations.get(k)?.name||k;
     function updateTiming(){
         const delay=room().board?.rules?.delay||0;
-        timing.textContent=!room().link?'Нет связи':playing?'Повтор':frozen?'Пауза':delay?'Задержка '+delay+' с':'';
+        timing.textContent=!room().link?t('Нет связи'):playing?t('Повтор'):frozen?t('Пауза'):delay?t('Задержка ')+delay+t(' с'):'';
         timing.hidden=!timing.textContent;
     }
     function inspect(feature){
@@ -27,7 +35,7 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
         if(hoverKey===row.key)return;
         hoverKey=row.key;
         name.textContent=title(row.key);
-        population.textContent=row.population>0?number.format(row.population)+' млн чел.':'';
+        population.textContent=row.population>0?t('{0} млн чел.',number.format(row.population)):'';
         place.hidden=false;
     }
     function enter(){
@@ -35,7 +43,7 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
         if(prior)leave();
         const globe=window.__geo.globe,screen=document.querySelector('#screen-setup.active,#screen-menu.active');
         if(!globe||!screen||window.__geo.getSim?.()){
-            announce('Вернитесь в главное меню для наблюдения.');return;
+            announce(t('Вернитесь в главное меню для наблюдения.'));return;
         }
         prior={globe,screen,round:room().round,display:screen.style.display,inert:screen.inert,mode:globe._mode,
             strategic:globe._forceStrategic,selected:globe.selectedKey,view:globe.setViewInset(0),
@@ -44,7 +52,7 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
         globe.onPick=null;globe.onHover=inspect;
         globe.setMode('pick');globe.setSelected(null);globe.controls.enabled=true;
         globe._forceStrategic=true;
-        clock.textContent='Получаем карту…';delete clock.dataset.day;updateTiming();
+        clock.textContent=t('Получаем карту…');delete clock.dataset.day;updateTiming();
         top.hidden=false;wars.hidden=true;wars.open=false;
         setVisible(false);
     }
@@ -84,7 +92,7 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
                 if(!changed){a=now||old;province=i}
                 changed++;
             });
-            if(changed)changes.push({a,province,text:'Смена границ · '+changed});
+            if(changed)changes.push({a,province,text:'Смена границ · ',changed});
         }
         for(const row of changes)events.unshift({...row,day:v.day,version:v.version});
         events.splice(160);
@@ -109,12 +117,12 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
         world=v;
         nations=new Map(v.countries.map(c=>[c.key,c]));
         const date=new Date(v.date);
-        clock.textContent=Number.isFinite(date.getTime())?dateFormat.format(date):'День '+v.day;
+        clock.textContent=Number.isFinite(date.getTime())?dateFormat.format(date):t('День {0}',v.day);
         clock.dataset.day=String(v.day);
-        count.textContent='Войны · '+v.wars.length;
+        count.textContent=t('Войны · {0}',v.wars.length);
         wars.hidden=false;
         list.replaceChildren(...v.wars.map(([a,b])=>node('div',title(a)+' — '+title(b))));
-        if(!v.wars.length)list.append(node('div','Нет активных войн'));
+        if(!v.wars.length)list.append(node('div',t('Нет активных войн')));
         const globe=prior.globe;
         const key=layer+'|'+(layer==='political'?v.countries.map(c=>c.key).join('|'):v.version)+';'+v.owners.join(',');
         if(key!==paintKey){
@@ -150,11 +158,11 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
         const summary=node('h3');
         const controls=node('div'),heading=node('h3'),table=node('div','','gc-list'),history=node('div');
         const bar=node('input'),label=node('small');
-        bar.type='range';bar.min='0';bar.setAttribute('aria-label','Кадр наблюдения');
+        bar.type='range';bar.min='0';bar.setAttribute('aria-label',t('Кадр наблюдения'));
         bar.oninput=()=>{pause();jump(frames[+bar.value])};
         controls.hidden=true;
-        controls.append(line(select([['political','Политическая'],['gdp','ВВП'],['population','Население'],['change','Изменения границ с начала наблюдения']],layer,k=>{layer=k;draw(world)}),
-            toggle('Следовать за событиями',follow,v=>follow=v)),
+        controls.append(line(select([['political',t('Политическая')],['gdp',t('ВВП')],['population',t('Население')],['change',t('Изменения границ с начала наблюдения')]],layer,k=>{layer=k;draw(world)}),
+            toggle(t('Следовать за событиями'),follow,v=>follow=v)),
             line(label,bar,btn('▶',()=>{
                 pause();
                 if(world===frames.at(-1))jump(frames[0]);
@@ -163,30 +171,30 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
                     if(next)jump(next);else pause();
                 },850);
                 updateTiming();
-            }),btn('Стоп',()=>{frozen=true;pause()}),btn('В эфир',()=>{pause();frozen=false;draw(frames.at(-1))})),
-            node('small','В памяти остаётся до 150 кадров. Ctrl + Shift + H скрывает интерфейс и возвращает его.'),
-            heading,table,node('h3','События'),history);
+            }),btn(t('Стоп'),()=>{frozen=true;pause()}),btn(t('В эфир'),()=>{pause();frozen=false;draw(frames.at(-1))})),
+            node('small',t('В памяти остаётся до 150 кадров. Ctrl + Shift + H скрывает интерфейс и возвращает его.')),
+            heading,table,node('h3',t('События')),history);
         body.append(summary,controls);
         let lastWorld,lastRank,lastEvent,lastCount;
         updateDashboard=()=>{
             if(!body.contains(summary)){updateDashboard=null;return}
             const delay=room().board?.rules?.delay||0;
             if(!world){
-                summary.textContent='Ожидаем карту наблюдателя.'+(delay?' Задержка · '+delay+' с':'');
+                summary.textContent=t('Ожидаем карту наблюдателя.')+(delay?t(' Задержка · ')+delay+t(' с'):'');
                 return;
             }
             controls.hidden=false;
             bar.max=frames.length-1;bar.value=frames.indexOf(world);
-            label.textContent='День '+world.day+(delay?' · задержка '+delay+' с':'');
+            label.textContent=t('День {0}',world.day)+(delay?t(' · задержка ')+delay+t(' с'):'');
             const rank=layer==='gdp'?'gdp':'population';
             if(lastWorld!==world||lastRank!==rank){
                 lastWorld=world;lastRank=rank;
                 const pop=world.countries.reduce((s,c)=>s+c.population,0);
-                summary.textContent=world.countries.length+' стран · '+number.format(pop)+' млн жителей · '+world.wars.length+' войн';
-                heading.textContent=rank==='gdp'?'Страны по ВВП':'Страны по населению';
+                summary.textContent=world.countries.length+t(' стран · ')+number.format(pop)+t(' млн жителей · ')+world.wars.length+t(' войн');
+                heading.textContent=rank==='gdp'?t('Страны по ВВП'):t('Страны по населению');
                 const scroll=table.scrollTop,focused=table.contains(el.activeElement)?el.activeElement.dataset.country:null;
                 const rows=[...world.countries].sort((a,b)=>b[rank]-a[rank]).map(row=>{
-                    const button=btn(title(row.key)+' · '+number.format(row[rank])+(rank==='gdp'?' ВВП':' млн'),()=>{locate(row.key);setVisible(false)},'subtle');
+                    const button=btn(title(row.key)+' · '+number.format(row[rank])+(rank==='gdp'?t(' ВВП'):t(' млн')),()=>{locate(row.key);setVisible(false)},'subtle');
                     button.dataset.country=row.key;
                     return button;
                 });
@@ -196,7 +204,7 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
             }
             if(lastEvent===events[0]&&lastCount===events.length)return;
             lastEvent=events[0];lastCount=events.length;
-            history.replaceChildren(...events.map(e=>btn('День '+e.day+' · '+e.text+' · '+[e.a,e.b].filter(Boolean).map(title).join(' — '),()=>{
+            history.replaceChildren(...events.map(e=>btn(t('День {0}',e.day)+' · '+t(e.text)+(e.changed||'')+' · '+[e.a,e.b].filter(Boolean).map(title).join(' — '),()=>{
                 const frame=frames.find(f=>f.version===e.version);
                 if(!frame)return;
                 pause();jump(frame);locate(e.a,e.province);setVisible(false);
@@ -204,5 +212,6 @@ function worldObserver({el,node,btn,line,selector,shown,setVisible,room,announce
         };
         updateDashboard();
     }
-    return {enter,leave,receive,dashboard,updateTiming,active:()=>!!prior};
+    localize();
+    return {localize,enter,leave,receive,dashboard,updateTiming,active:()=>!!prior};
 }

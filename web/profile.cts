@@ -1,3 +1,4 @@
+const {log:localLog,language}=require('./language.cts');
 // Stored only on this computer. Session tickets are never broadcast in a
 // lobby, copied to saves, or used to select roles on another host.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
@@ -27,11 +28,11 @@ function profile(folder?:string) {
           try{
              data=read(backup).value;
              readOnly=!absent;
-             console.error('Не удалось открыть '+file+' ('+(error.code||error.message)+'). Используется '+backup+
-               (readOnly?'. Изменения профиля не записываются. Сохраните исходный файл и восстановите его из копии.':'. Восстанавливаем отсутствующий профиль.'));
+             localLog(language.t('Не удалось открыть ')+file+' ('+(error.code||language.message(error.message))+language.t('). Используется ')+backup+
+               (readOnly?language.t('. Изменения профиля не записываются. Сохраните исходный файл и восстановите его из копии.'):language.t('. Восстанавливаем отсутствующий профиль.')));
           }catch(other:any){
-             if(!absent||other.code!=='ENOENT')throw Error('Не удалось открыть '+file+' ('+(error.code||error.message)+
-               '). Резервная копия недоступна ('+(other.code||other.message)+'). Файлы не изменены. Проверьте доступ или восстановите профиль.');
+             if(!absent||other.code!=='ENOENT')throw Error(language.t('Не удалось открыть ')+file+' ('+(error.code||language.message(error.message))+
+               language.t('). Резервная копия недоступна (')+(other.code||language.message(other.message))+language.t('). Файлы не изменены. Проверьте доступ или восстановите профиль.'));
           }
        }
     }
@@ -61,7 +62,7 @@ function profile(folder?:string) {
          }
          previous=next;
          if(!fs.existsSync(backup))write(backup,next);
-       }catch(error:any){console.error('Не удалось записать профиль мультиплеера. '+(error.code||error.message))}
+       }catch(error:any){localLog(language.t('Не удалось записать профиль мультиплеера. ')+(error.code||language.message(error.message)))}
     }
     function history(){
        return data.recent.map((r:any)=>({address:r.address,title:r.title,locked:r.locked,
@@ -108,7 +109,7 @@ function profile(folder?:string) {
     if(previous===undefined)flush();
     else if(!fs.existsSync(backup)){
        try{write(backup,previous)}
-       catch(error:any){console.error('Не удалось создать резервную копию профиля. '+(error.code||error.message))}
+       catch(error:any){localLog(language.t('Не удалось создать резервную копию профиля. ')+(error.code||language.message(error.message)))}
     }
     function favorite(address:string){
        const row=prior(address);if(row){row.favorite=!row.favorite;flush()}

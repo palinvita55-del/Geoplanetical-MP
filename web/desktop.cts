@@ -1,3 +1,4 @@
+const {log:localLog}=require('./language.cts');
 // Only the specific game process launched here is eligible. The debugger endpoint
 // never travels over the game transport. All remote data are arguments, not scripts.
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net');
@@ -102,9 +103,9 @@ async function launch(game:string,testing=false){
   if(testing)args.push('--user-data-dir='+path.join(process.env.APPDATA,'Geoplanetical'));
   const local=path.resolve(__dirname,'..','runtime');
   const child=spawn(path.join(game,'Geoplanetical.exe'),args,{cwd:local,windowsHide:testing,stdio:'ignore'});
-  if(testing)child.on('exit',(c:number)=>console.error('Game exit',c));
+  if(testing)child.on('exit',(c:number)=>localLog('Игра завершилась с кодом',c));
   let closed=false;
-  child.once('error',(e:any)=>{console.error(e.message);closed=true});child.once('exit',()=>{closed=true});
+  child.once('error',(e:any)=>{localLog(e.message);closed=true});child.once('exit',()=>{closed=true});
   async function connect(){
     let info=null;
     for(let i=0;i<100&&!closed;i++){
@@ -143,7 +144,7 @@ async function launch(game:string,testing=false){
     const evaluate=async(expression:string,byValue=true)=>(await send('Runtime.evaluate',{expression,returnByValue:byValue,awaitPromise:true})).result;
     await send('Runtime.enable');
     await send('Runtime.addBinding',{name:'__gcSend'});
-    console.error('Установлено соединение с локальной игрой, PID',child.pid);
+    localLog('Установлено соединение с локальной игрой, PID',child.pid);
     let obj='';
     return {evaluate,send,closed:()=>closed,
       receive:(f:(s:string)=>void)=>{receiver=f},onClose:(f:()=>void)=>{onClosed=f},

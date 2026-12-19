@@ -1,5 +1,5 @@
 // Geoplanetical's earth camera uses [longitude, latitude, radius].
-function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
+function sharedMap({t,i18n,el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     const layer=node('canvas');layer.id='coop-chart';
     layer.style.width=layer.style.height='100%';el.prepend(layer);
     const ctx=layer.getContext('2d'),marks=new Map();
@@ -40,7 +40,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     function checkSharing(){
         if(stream&&!same(stream,audience())){
             stopSharing();
-            announce('Передача координат остановлена. Проверьте получателей.');
+            announce(t('Передача координат остановлена. Проверьте получателей.'));
         }
     }
     chat.channel.addEventListener('change',checkSharing);
@@ -49,7 +49,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         if(type==='cursor')cursor=on;else share=on;
         if(!cursor&&!share)return stopSharing();
         stream=audience();
-        if(!stream){stopSharing();announce('Выберите получателя в чате.');return}
+        if(!stream){stopSharing();announce(t('Выберите получателя в чате.'));return}
         cursorBox.checked=cursor;cameraBox.checked=share;
     }
     function post(type,coords){
@@ -57,16 +57,16 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         if(automatic){checkSharing();if(!stream)return false}
         const recipients=automatic?stream:audience();
         if(!valid()||!recipients||!coords.every(validPoint)){
-            if(!automatic)announce('Выберите получателя в чате.');
+            if(!automatic)announce(t('Выберите получателя в чате.'));
             return false;
         }
         if(coords===points&&!same(draft,recipients)){
-            announce('Адресаты черновика изменились. Верните исходный канал или отмените черновик клавишей Esc.');
+            announce(t('Адресаты черновика изменились. Верните исходный канал или отмените черновик клавишей Esc.'));
             return false;
         }
         if(!automatic){
             const now=performance.now();
-            if(now-lastManual<90){announce('Слишком частые метки. Повторите действие.');return false}
+            if(now-lastManual<90){announce(t('Слишком частые метки. Повторите действие.'));return false}
             lastManual=now;
         }
         send({kind:'lobby',action:'marker',type,points:coords,channel:recipients.channel,
@@ -92,7 +92,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
             return;
         }
         marks.set(m.type==='cursor'?m.by:m.id,{...m,deadline:performance.now()+remaining});
-        if(!restoring&&m.type==='rally'&&m.by!==room().self)announce(m.name+' приглашает к точке · Мультиплеер → Карта');
+        if(!restoring&&m.type==='rally'&&m.by!==room().self)announce(m.name+t(' приглашает к точке · Мультиплеер → Карта'));
         const full=marks.size>96;
         if(full)marks.delete(marks.keys().next().value);
         if(!restoring&&(full||m.type!=='cursor'))refreshList();
@@ -237,9 +237,9 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
     }
     function paint(){
         frame=null;
-        const t=performance.now();
+        const now=performance.now();
         let expired=false;
-        for(const [k,m] of marks)if(m.deadline<=t){
+        for(const [k,m] of marks)if(m.deadline<=now){
             marks.delete(k);dirty=true;
             if(m.type!=='cursor')expired=true;
         }
@@ -261,7 +261,7 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         ctx.clearRect(0,0,w,h);
         const project=projector(cam,radius,w,h);
         for(const m of marks.values())if(!chat.muted.has(m.by))draw(m,project);
-        if(points.length)draw({points,color,type:selected,name:'Черновик'},project);
+        if(points.length)draw({points,color,type:selected,name:t('Черновик')},project);
         if(!view){view=cam.matrixWorldInverse.clone();projection=cam.projectionMatrix.clone()}
         else {view.copy(cam.matrixWorldInverse);projection.copy(cam.projectionMatrix)}
         previousRadius=radius;painted=true;dirty=false;
@@ -303,13 +303,13 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         if(!press&&(!e.altKey||!e.composedPath().includes(globe()?.renderer?.domElement)))return;
         const pt=press?.point||at(e);if(!pt)return;
         e.preventDefault();e.stopImmediatePropagation();
-        if(!chat.available()){announce('Выберите получателя в чате.');return}
+        if(!chat.available()){announce(t('Выберите получателя в чате.'));return}
         if(['arrow','line','region'].includes(selected)){
             if(!points.length)draft=audience();
-            if(!same(draft,audience())){announce('Верните исходный канал или отмените черновик клавишей Esc.');return}
+            if(!same(draft,audience())){announce(t('Верните исходный канал или отмените черновик клавишей Esc.'));return}
             if(points.length<32)points.push(pt);
             if(selected==='arrow'&&points.length>=2||points.length===32){if(post(selected,points))points=[]}
-            else announce('Точек · '+points.length+'   Enter — отправить, Esc — отменить');
+            else announce(t('Точек · ')+points.length+t('   Enter — отправить, Esc — отменить'));
             invalidate();
         }else post(selected,[pt]);
     },true);
@@ -320,38 +320,38 @@ function sharedMap({el,room,node,btn,line,send,announce,chat,hide,tab,shown}){
         e.preventDefault();e.stopImmediatePropagation();
         if(e.key==='Enter'){
             if(points.length<(selected==='region'?3:2)){
-                announce(selected==='region'?'Для области нужны хотя бы три точки.':'Добавьте ещё одну точку.');
+                announce(selected==='region'?t('Для области нужны хотя бы три точки.'):t('Добавьте ещё одну точку.'));
                 return;
             }
-            if(!valid()){announce('Дождитесь подключения к карте.');return}
+            if(!valid()){announce(t('Дождитесь подключения к карте.'));return}
             if(!post(selected,points))return;
         }
         points=[];invalidate();
     },true);
     function render(body,{field,select,toggle,refresh}){
         checkSharing();
-        if(!valid()){body.append(node('p','Инструменты доступны на карте Земли.'));return}
-        const scope=chat.channel.selectedOptions[0]?.textContent||'Выберите получателя';
-        const cursorToggle=toggle('Мой курсор',cursor,v=>enable('cursor',v));
-        const cameraToggle=toggle('Показывать мою камеру',share,v=>enable('camera',v));
+        if(!valid()){body.append(node('p',t('Инструменты доступны на карте Земли.')));return}
+        const scope=chat.channel.selectedOptions[0]?.textContent||t('Выберите получателя');
+        const cursorToggle=toggle(t('Мой курсор'),cursor,v=>enable('cursor',v));
+        const cameraToggle=toggle(t('Показывать мою камеру'),share,v=>enable('camera',v));
         cursorBox=cursorToggle.querySelector('input');cameraBox=cameraToggle.querySelector('input');
-        body.append(node('h3','Получатели · '+scope),node('small','Выберите канал в чате. Alt + правая кнопка мыши ставит метку. Для линии и области выберите несколько точек и нажмите Enter.'),
-            line(select([['pin','Метка'],['arrow','Стрелка'],['region','Область'],['line','Линия'],['note','Заметка']],selected,v=>{points=[];selected=v;invalidate()}),
-            field('Подпись',label,v=>label=v),field('Цвет',color,v=>{color=v;if(points.length)invalidate()},'color'),field('Секунды',seconds,v=>seconds=+v,'number')),
-            line(btn('Координаты в чат',()=>{
+        body.append(node('h3',t('Получатели · ')+scope),node('small',t('Выберите канал в чате. Alt + правая кнопка мыши ставит метку. Для линии и области выберите несколько точек и нажмите Enter.')),
+            line(select([['pin',t('Метка')],['arrow',t('Стрелка')],['region',t('Область')],['line',t('Линия')],['note',t('Заметка')]],selected,v=>{points=[];selected=v;invalidate()}),
+            field(t('Подпись'),label,v=>label=v),field(t('Цвет'),color,v=>{color=v;if(points.length)invalidate()},'color'),field(t('Секунды'),seconds,v=>seconds=+v,'number')),
+            line(btn(t('Координаты в чат'),()=>{
                 const recipients=audience(),p=camera();
-                if(!recipients)return announce('Выберите получателя в чате.');
-                if(!valid()||!validPoint(p))return announce('Координаты доступны на карте Земли.');
+                if(!recipients)return announce(t('Выберите получателя в чате.'));
+                if(!valid()||!validPoint(p))return announce(t('Координаты доступны на карте Земли.'));
                 send({kind:'lobby',action:'chat',channel:recipients.channel,audience:recipients.ids,point:p,text:p[1].toFixed(3)+'°, '+p[0].toFixed(3)+'° '+label});
             }),
-            btn('Позвать сюда',()=>post('rally',[camera()])),btn('Закладка группе',()=>post('bookmark',[camera()])),
-            btn('Сохранить себе',()=>{
+            btn(t('Позвать сюда'),()=>post('rally',[camera()])),btn(t('Закладка группе'),()=>post('bookmark',[camera()])),
+            btn(t('Сохранить себе'),()=>{
                 const point=camera();
-                if(!valid()||!validPoint(point))return announce('Координаты доступны на карте Земли.');
-                local.unshift({text:label||new Date().toLocaleString(),point});local.splice(40);localStorage.setItem(bag,JSON.stringify(local));refresh();
+                if(!valid()||!validPoint(point))return announce(t('Координаты доступны на карте Земли.'));
+                local.unshift({text:label||new Date().toLocaleString(i18n.locale),point});local.splice(40);localStorage.setItem(bag,JSON.stringify(local));refresh();
             })),
             line(cursorToggle,cameraToggle,
-            select([['','Своя камера'],...room().people.filter(p=>p.id!==room().self&&!p.waiting&&!chat.muted.has(p.id)).map(p=>[p.id,'Следить · '+p.name])],follow,v=>follow=v)));
+            select([['',t('Своя камера')],...room().people.filter(p=>p.id!==room().self&&!p.waiting&&!chat.muted.has(p.id)).map(p=>[p.id,t('Следить · ')+p.name])],follow,v=>follow=v)));
         list=node('div');list.style.display='contents';body.append(list);refreshList();
         for(const r of local)body.append(line(btn('★ '+r.text,()=>focus(r.point),'fill'),btn('×',()=>{local.splice(local.indexOf(r),1);localStorage.setItem(bag,JSON.stringify(local));refresh()})));
     }

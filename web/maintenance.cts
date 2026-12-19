@@ -1,3 +1,4 @@
+const {log:localLog,language}=require('./language.cts');
 // Release maintenance stays outside the Steam installation. Only a fixed
 // private repository is consulted. LAN use never requires GitHub access.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),os=require('node:os');
@@ -70,7 +71,7 @@ async function stageArchive(archive:string,digest:string,tag:string){
         // Clean only the stage created by this call, including an empty ZIP wrapper.
         if(!moved&&path.dirname(tmp)===home&&path.basename(tmp).startsWith('stage-')){
             try{fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3})}
-            catch(e:any){console.error('Не удалось убрать временную папку обновления · '+tmp+' · '+e.code)}
+            catch(e:any){localLog(language.t('Не удалось убрать временную папку обновления · ')+tmp+' · '+e.code)}
         }
     }
 }
@@ -192,7 +193,7 @@ function switchVersion(next:string){
     }finally{
         recover();
     }
-    if(change.profile)console.error('Сохранена отдельная копия профиля 0.5.1 · '+snapshot(change.profile,'legacy'));
+    if(change.profile)localLog(language.t('Сохранена отдельная копия профиля 0.5.1 · ')+snapshot(change.profile,'legacy'));
 }
 const settingsFile=()=>path.join(folder(),'updates.json');
 function preferences(){
@@ -261,22 +262,22 @@ function interactive(send:any,ready:any,restart:any,testing=false){
 async function update(args:string[],active:string){
     const channel=args.includes('--preview')?'preview':args.includes('--stable')?'stable':preferences().channel;
     const release=await releases.latest(channel);
-    console.error('Канал · '+(channel==='preview'?'стабильные и тестовые':'стабильные')+' · '+(release?.tag||'нет выпусков'));
+    localLog(language.t('Канал · ')+(channel==='preview'?language.t('стабильные и тестовые'):language.t('стабильные'))+' · '+(release?.tag||language.t('нет выпусков')));
     if(!args.includes('--update'))return;
     if(!release||!releases.newer(release.tag,versionName(active))){
-        console.error('В этом канале нет более новой версии.');return;
+        localLog('В этом канале нет более новой версии.');return;
     }
     const desktop=require('./desktop.cts');
     desktop.ensureClosed();
     let last=-1;
     await stage(active,release,n=>{
-        if(n<0)console.error('Проверка и распаковка…');
-        else if(n===100||n>=last+10){console.error('Загрузка · '+n+'%');last=n}
+        if(n<0)localLog('Проверка и распаковка…');
+        else if(n===100||n>=last+10){localLog(language.t('Загрузка · ')+n+'%');last=n}
     });
     desktop.ensureClosed();
     unchanged(active);
     switchVersion(release.tag);
-    console.error('Установлено '+release.tag+'. Предыдущая версия сохранена. Запустите мод снова.');
+    localLog(language.t('Установлено ')+release.tag+language.t('. Предыдущая версия сохранена. Запустите мод снова.'));
 }
 async function start(args:string[]){
     recover();
@@ -284,11 +285,11 @@ async function start(args:string[]){
     if(args.includes('--verify')){
         let failed=false;
         for(const v of active==='base'?['base']:['base',active]){
-            const label=(v==='base'?'База '+baseVersion:v)+(active===v?' (активна)':'');
+            const label=(v==='base'?language.t('База ')+baseVersion:v)+(active===v?language.t(' (активна)'):'');
             try{
                 const count=verify(versionDir(v));
-                console.error(label+' · '+(count?'Проверено файлов · '+count:'рабочая копия без ведомости'));
-            }catch(e:any){failed=true;console.error(label+' · '+e.message)}
+                localLog(label+' · '+(count?language.t('Проверено файлов · ')+count:language.t('рабочая копия без ведомости')));
+            }catch(e:any){failed=true;localLog(label+' · '+language.message(e.message))}
         }
         if(failed)throw Error('Проверка файлов не пройдена.');
         return true;
@@ -298,7 +299,7 @@ async function start(args:string[]){
     if(args.includes('--rollback')){
         require('./desktop.cts').ensureClosed();
         const before=state().previous;if(!before)throw Error('Предыдущей установки нет.');
-        switchVersion(before);console.error('Возвращена предыдущая версия.');return true;
+        switchVersion(before);localLog('Возвращена предыдущая версия.');return true;
     }
     if(delegated){
         if(!args.includes('--here')||active!==path.basename(local)||'v'+current!==active)throw Error('Запустите мод из основной папки.');
@@ -306,9 +307,9 @@ async function start(args:string[]){
     }
     if(active!=='base'){
         const service=args.find(flag=>['--compatibility','--server','--relay','--import'].includes(flag));
-        if(service&&active.startsWith('v0.'))throw Error('Версия '+active+' не поддерживает '+service+'. Игра не запускалась.');
+        if(service&&active.startsWith('v0.'))throw Error(language.t('Версия ')+active+language.t(' не поддерживает ')+service+language.t('. Игра не запускалась.'));
         const dir=versionDir(active);
-        try{verify(dir)}catch(e:any){throw Error('Повреждена активная версия '+active+'. Используйте --rollback. '+e.message)}
+        try{verify(dir)}catch(e:any){throw Error(language.t('Повреждена активная версия ')+active+language.t('. Используйте --rollback. ')+language.message(e.message))}
         const child=spawnSync(path.join(dir,'Geoplanetical-Coop.exe'),['--here',...args],{cwd:dir,stdio:['ignore','ignore','inherit'],windowsHide:true});
         if(child.status===75)process.exit(75);
         if(child.status!==0)throw Error('Обновлённый мод не запустился. Для возврата используйте --rollback.');

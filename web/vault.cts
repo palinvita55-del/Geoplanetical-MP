@@ -1,3 +1,4 @@
+const {log:localLog,language}=require('./language.cts');
 // Content-addressed native save parts. The manifest is committed last.
 // Never trust a path, slot id or compressed byte count from a peer.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),z=require('node:zlib');
@@ -28,7 +29,7 @@ function vault(folder:string){
     const tmp=()=>path.join(dir,crypto.randomUUID()+'.part');
     function discard(t:string){
         try{fs.rmSync(t,{force:true})}
-        catch(error:any){console.error('Не удалось убрать временный файл контрольной точки · '+error.code)}
+        catch(error:any){localLog(language.t('Не удалось убрать временный файл контрольной точки · ')+error.code)}
     }
     function write(file:string,bytes:any,append?:(t:string)=>void){
         const t=tmp();
@@ -76,7 +77,7 @@ function vault(folder:string){
         write(loc(id,'.json'),text);
         // A locked old file must not turn a committed save into a failed one.
         try{rotate(m,id)}
-        catch(error:any){console.error('Контрольная точка записана. Не удалось завершить очистку архива · '+(error.code||error.message))}
+        catch(error:any){localLog(language.t('Контрольная точка записана. Не удалось завершить очистку архива · ')+(error.code||language.message(error.message)))}
         return id;
     }
     function rotate(m:any,id:string){

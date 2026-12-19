@@ -68,7 +68,10 @@ cargo clippy --all-targets --release --locked -- -D warnings
 cargo test --release --locked
 .\runtime\node.exe --test tests\port.cts tests\policy.cts tests\lobby.cts tests\personal.cts tests\upgrade.cts tests\v1.cts tests\releases.cts tests\updater.cts tests\timeline.cts
 .\runtime\node.exe tests\local.cts
+.\runtime\node.exe --test tests\language.cts tests\language-ui.cts
 ```
+
+Тест локализации проверяет словарь, выбор языка, сохранение настройки и сообщения консоли. Тест панели открывает её с тестовыми данными в отдельном временном профиле Chrome или Edge. Если браузер установлен в нестандартной папке, укажите путь к EXE в переменной окружения `CHROME_BIN`. При отсутствии браузера тест панели пропускается.
 
 ### Независимые войны
 

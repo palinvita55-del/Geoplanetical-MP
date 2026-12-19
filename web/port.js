@@ -1,6 +1,6 @@
 // One local channel per campaign. Native request numbers restart after a load.
 // The bridge's sequence never restarts, so a late reply cannot reach a new map.
-function connectGamePort({room, output, display, notice, onResult}) {
+function connectGamePort({room, output, display, notice, onResult, translate=s=>s}) {
     let current = null;
     let sequence = 0;
     let listening = false;
@@ -119,7 +119,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
                 return;
             }
             if (args.speedIdx > 0 && link.last.speedIdx > 0 && args.speedIdx !== link.last.speedIdx) {
-                notice('Скорость выбирает ведущий. Пробел ставит игру на паузу и снимает её.');
+                notice(translate('Скорость выбирает ведущий. Пробел ставит игру на паузу и снимает её.'));
             }
         }
         if (command === 'clock.pulse' && link.last) {
@@ -136,7 +136,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
         }
 
         if (guest && command === 'session.boot' && args.savePayload) {
-            const reason = 'В общую игру сохранения загружает ведущий. Для одиночной игры выйдите из лобби.';
+            const reason = translate('В общую игру сохранения загружает ведущий. Для одиночной игры выйдите из лобби.');
             notice(reason);
             deliver(link, requestId, null, reason);
             return;
@@ -173,7 +173,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
         if (!bound) {
             channel.port1.close();
             channel.port2.close();
-            notice('Не удалось подключить сетевой режим. Вернитесь в меню.');
+            notice(translate('Не удалось подключить сетевой режим. Вернитесь в меню.'));
             return;
         }
         if (current) release(current);
@@ -225,7 +225,11 @@ function connectGamePort({room, output, display, notice, onResult}) {
                 !status.coop.offers.some(card => card.received && card.id === link.revision.id)) link.revision = null;
             display(status.coop);
         }
-        if (!message.ok) notice(message.error?.message || 'Ведущий отклонил действие.');
+        if (!message.ok) {
+            const reason=translate(message.error?.message || 'Ведущий отклонил действие.');
+            notice(reason);
+            if(message.error)message={...message,error:{...message.error,message:reason}};
+        }
         if (ticket.original === null) {
             link.deciding = false;
             if (status) window.__geo?.getSim()?.client?.applyStatus?.(status);
@@ -233,7 +237,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
         } else {
             link.port.postMessage({...message, requestId: ticket.original});
         }
-        if (ticket.method === 'declareWarPlan' && body?.coopWarNotice) notice(body.coopWarNotice);
+        if (ticket.method === 'declareWarPlan' && body?.coopWarNotice) notice(translate(body.coopWarNotice));
         if (body?.result) onResult(ticket.command, body.result);
         syncClock(link);
     }
@@ -254,7 +258,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
                 current.calls.delete(id);
                 if(ticket.original!=null){
                     if(ticket.command==='clock.pulse'&&current.last)deliver(current,ticket.original,current.last);
-                    else deliver(current,ticket.original,null,'Ответ потерян. Проверьте результат команды.');
+                    else deliver(current,ticket.original,null,translate('Ответ потерян. Проверьте результат команды.'));
                 }
             }
             current.deciding=[...current.calls.values()].some(ticket=>ticket.command==='coop.answer');
@@ -291,7 +295,7 @@ function connectGamePort({room, output, display, notice, onResult}) {
             } catch {
                 if (current !== link || link.revision !== draft) return;
                 link.revision = null;
-                notice('Переговоры сейчас недоступны. Проверьте полномочия и состояние войны.');
+                notice(translate('Переговоры сейчас недоступны. Проверьте полномочия и состояние войны.'));
             }
         }
     };

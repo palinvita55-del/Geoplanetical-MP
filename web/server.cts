@@ -1,3 +1,4 @@
+const {log:localLog,language}=require('./language.cts');
 // Standalone modes use the ordinary host, protocol and native worker.
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net');
 const {createInterface}=require('node:readline');
@@ -8,7 +9,7 @@ function config(flag:string,announce=true){
     const value=index>=0&&process.argv[index+1];
     if(!value)throw Error('Укажите путь к JSON с настройками.');
     const file=path.resolve(value);
-    if(announce)console.error('Файл настроек '+flag+' · '+file);
+    if(announce)localLog(language.t('Файл настроек ')+flag+' · '+file);
     const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
     if(!net.isIPv4(data.ip)||data.ip==='0.0.0.0')throw Error('Укажите конкретный IPv4 сетевого адаптера.');
     if(flag==='--server'&&data.stop!==undefined&&typeof data.stop!=='boolean')throw Error('Параметр stop должен быть true или false.');
@@ -31,7 +32,7 @@ function relay(settings=config('--relay'),onReady?:any){
     server.maxConnections=7;
     return new Promise((ok,no)=>{
         server.once('error',no);server.once('close',ok);
-        server.listen(41941,ip,()=>{console.error('Ретранслятор готов. Для входа используйте адрес '+ip+' и код ведущего.');onReady?.(server)});
+        server.listen(41941,ip,()=>{localLog(language.t('Ретранслятор готов. Для входа используйте адрес ')+ip+language.t(' и код ведущего.'));onReady?.(server)});
     });
 }
 async function dedicated(game:string){
@@ -54,14 +55,14 @@ async function dedicated(game:string){
         const auto=cfg.resume===true;
         for(const item of store.list()){
             if(!auto&&cfg.resume!==item.id)continue;
-            const label=(item.gameDate||('день '+(item.day??'?')))+' · '+item.id.slice(0,12);
+            const label=(item.gameDate||(language.t('день ')+(item.day??'?')))+' · '+item.id.slice(0,12);
             // The room validates all eight parts before publishing its selection.
             // A rejected selection only emits a note, never start a fresh world.
             selected='';
             if(!item.broken)session.input({kind:'vault',action:'select',id:item.id});
             if(selected===item.id)return label;
             if(!auto)throw Error('Не удалось загрузить указанную контрольную точку · '+label);
-            console.error('Пропущена недоступная контрольная точка · '+label);
+            localLog(language.t('Пропущена недоступная контрольная точка · ')+label);
         }
         throw Error(auto?'Нет целой контрольной точки сервера.':'Указанная контрольная точка сервера не найдена.');
     }
@@ -79,11 +80,11 @@ async function dedicated(game:string){
             if(!/^[a-f0-9]{64}$/.test(result?.checkpointId)||!Number.isSafeInteger(result?.day)||result.day<day)
                 throw Error('Архив не подтвердил запись текущего дня.');
             saved=day=result.day;retryAt=0;
-            console.error((cfg.stop?'SERVER SAVED':'SERVER CHECKPOINT')+' · день '+saved+' · '+result.checkpointId);
+            localLog((cfg.stop?'SERVER SAVED':'SERVER CHECKPOINT')+language.t(' · день ')+saved+' · '+result.checkpointId);
             return true;
         }catch(e:any){
             retryAt=Date.now()+10000;
-            console.error('Ошибка сохранения. Пауза, повтор через 10 секунд. '+e.message);
+            localLog(language.t('Ошибка сохранения. Пауза, повтор через 10 секунд. ')+e.message);
             await setSpeed(0);
             return false;
         }
@@ -105,9 +106,9 @@ async function dedicated(game:string){
         if(restored){
             // Restarting a paused server should not rotate out older saves.
             saved=day;
-            console.error('Кампания восстановлена · '+restored+' · игровой день '+day);
+            localLog(language.t('Кампания восстановлена · ')+restored+language.t(' · игровой день ')+day);
         }
-        console.error('SERVER READY · день '+day+'\n'+summary.invite.combined);
+        localLog(language.t('SERVER READY · день ')+day+'\n'+summary.invite.combined);
     }
     function receive(m:any){
         if(m.kind==='catalog')catalog=m.items;
@@ -117,7 +118,7 @@ async function dedicated(game:string){
             const q=pending.get(m.msg.requestId);pending.delete(m.msg.requestId);
             if(q)m.msg.ok?q.ok(m.msg.payload):q.no(Error(m.msg.error.message));
         }
-        if(m.kind==='note')console.error(m.text);
+        if(m.kind==='note')localLog(m.text);
     }
     session=createRoom(game,transport,receive,{profile:profile(folder),dedicated:true});
     input.on('line',(line:string)=>session.network(JSON.parse(line)));
@@ -133,7 +134,7 @@ async function dedicated(game:string){
             }
             if(Date.now()-last>2500){
                 last=Date.now();
-                try{cfg=config('--server',false)}catch{console.error('Настройки не прочитаны. Сохранены предыдущие значения.')}
+                try{cfg=config('--server',false)}catch{localLog('Настройки не прочитаны. Сохранены предыдущие значения.')}
             }
             session.setStopping(!!cfg.stop);
             if(cfg.stop||retryAt)await setSpeed(0);

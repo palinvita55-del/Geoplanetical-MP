@@ -1,3 +1,4 @@
+const {log:localLog}=require('./language.cts');
 // Authoritative host: a connected player can only send a whitelisted game request.
 // Rust owns sockets. Only a host instance creates a simulation worker.
 const os=require('node:os'),crypto=require('node:crypto'),net=require('node:net');
@@ -328,7 +329,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      }
      if(board.rules.delay*1000===delay)flush();
    }catch(error:any){
-     if(instance===host&&live)console.error('Observer world',String(error.message).slice(0,160));
+     if(instance===host&&live)localLog('Карта наблюдателя',String(error.message).slice(0,160));
    }finally{worldBusy=false}
  }
  function publish(){
@@ -667,7 +668,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          if(seat.online)stream.fill();else stream.pause();
          return;
       }
-      if (!response.ok) console.error('Simulation', command, String(response.error?.message).slice(0,200));
+      if (!response.ok) localLog('Симуляция', command, String(response.error?.message).slice(0,200));
       if (command === 'session.boot' && stillHere()) {
          if (response.ok) {
             lobby.joined(seat,response.payload.status.coop);
@@ -1003,7 +1004,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          }
       }
    }else if(e.ev==='data'){
-      try{incoming(e.id,e.body)}catch(err){console.error('Неверное сообщение');transport({cmd:'drop',id:e.id})}
+      try{incoming(e.id,e.body)}catch(err){localLog('Неверное сообщение');transport({cmd:'drop',id:e.id})}
    }
  }
  const ping=setInterval(probe,2400);

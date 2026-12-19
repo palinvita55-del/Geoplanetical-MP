@@ -34,7 +34,7 @@ function coopWire(){
     if(t==='bigint')return BigInt(v);
     if(t==='date')return new Date(v);
     if(Object.hasOwn(typed,t))return new typed[t](decode(v));
-    throw Error('Unsupported game message');
+    throw Error('Неподдерживаемое сообщение игры');
   }
   return {pack:x=>JSON.stringify(x,replacer),unpack:s=>JSON.parse(s,reviver)};
 }
