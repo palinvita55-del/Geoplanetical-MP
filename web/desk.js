@@ -1,10 +1,12 @@
 // All secondary tools use the existing window. No extra permanent HUD.
-function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,layout,chat,viewer,selector,map,details,notes,tab,countryName,describe}){
+function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,layout,chat,viewer,selector,map,details,notes,countryName,describe}){
     const labels={finance:'Экономика',defence:'Оборона',foreign:'Дипломатия',party:'Партия',building:'Строительство',domestic:'Внутренние дела'};
     const nav=node('nav'),body=node('div','','gc-desk');
     nav.id='gc-nav';body.id='gc-body';
     content.before(nav,body);
     let page='',metrics={},log=[],vault=[],selected='',pinSlot='',liveData=null,lastMode='off';
+    let commandList=null,more=null,limit=100;
+    const visible=()=>!pane.hidden&&!el.host?.inert&&!pane.ownerDocument?.hidden;
     const say=(action,fields={})=>send({kind:'lobby',action,...fields});
     const save=(action,fields={})=>send({kind:'vault',action,...fields});
     const local=(k,v)=>localStorage.setItem('gc.'+k,v);
@@ -33,6 +35,7 @@ function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,la
     const deputy=()=>room().board||{};
     const tools={field,select,toggle,refresh:()=>render()};
     const open=(p='')=>{
+        if(page!==p)limit=100;
         page=p;render();pane.scrollTop=0;layout();
         if(p==='archive')save('list');
         if(p==='network')say('log');
@@ -162,10 +165,25 @@ function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,la
             node('small',t('До сжатия · ↑ ')+Math.round((metrics.tx||0)/1024)+t(' КиБ/с   ↓ ')+Math.round((metrics.rx||0)/1024)+t(' КиБ/с'))];
         for(const p of people().filter(p=>p.id!=='0')){
             const lag=p.inGame&&p.observer?t(' · задержка карты ')+(deputy().rules?.delay||0)+t(' с'):'';
-            rows.push(node('p',p.name+' · '+(p.ping||'—')+t(' мс · разброс ')+(p.jitter||0)+t(' мс · разрывов ')+(p.lost||0)+lag+(p.errors?.length?t(' · Проверяем ')+p.errors.map(e=>t(e)).join(', '):'')));
+            const online=room().link&&p.online;
+            const ping=online?(p.ping??'—')+t(' мс'):t('нет связи');
+            const jitter=online&&p.ping!=null?p.jitter??'—':'—';
+            const errors=p.errors?.length?t(' · Проверяем ')+p.errors.map(e=>t(e)).join(', '):'';
+            rows.push(node('p',p.name+' · '+ping+t(' · разброс ')+jitter+t(' мс · разрывов ')+(p.lost??0)+lag+errors));
+        }
+        if(metrics.flow&&host()){
+            const {queued,flight,window}=metrics.flow;
+            rows.push(node('small',t('Очередь · {0} КиБ   |   В пути · {1} КиБ   |   Окно · {2} КиБ',
+                Math.ceil(queued/1024),Math.ceil(flight/1024),Math.ceil(window/1024))));
         }
         if(metrics.waitingFor&&host())rows.push(node('p',t('Ждём синхронизации с игроком ')+metrics.waitingFor));
         liveData?.replaceChildren(...rows);
+    }
+    const commandRow=r=>node('small',(r.ok?'✓ ':'× ')+(r.round!=null?t('Партия ')+r.round+' · ':'')+
+        t('день ')+r.day+' · '+r.by+' · '+r.method+' #'+r.requestId+' '+i18n.message(r.reason||''));
+    function showCommands(){
+        commandList.replaceChildren(...log.slice(-limit).reverse().map(commandRow));
+        more.hidden=log.length<=limit;
     }
     function network(){
         liveData=group(t('Связь и производительность'));stats();
@@ -173,12 +191,18 @@ function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,la
         if(!host())actions.append(btn(t('Переподключиться'),()=>send({kind:'recover'})));
         body.append(actions);
         const entries=group(t('Последние команды · до 1000'));
-        const list=node('div','','gc-list');
-        for(const r of [...log].reverse())list.append(node('small',(r.ok?'✓ ':'× ')+(r.round!=null?t('Партия ')+r.round+' · ':'')+t('день ')+r.day+' · '+r.by+' · '+r.method+' #'+r.requestId+' '+i18n.message(r.reason||'')));
-        entries.append(list);
+        commandList=node('div','','gc-list');
+        more=btn(t('Показать ещё'),()=>{
+            const end=Math.min(log.length,limit+100);
+            for(let i=limit;i<end;i++)commandList.append(commandRow(log[log.length-i-1]));
+            limit+=100;more.hidden=log.length<=limit;
+        },'small');
+        showCommands();
+        entries.append(commandList,more);
         group(t('Уведомления'),...notes.slice(-40).reverse().map(v=>node('small',v)));
     }
     function render(){
+        commandList=more=liveData=null;
         const s=room(),b=deputy();
         const total=(b.votes?.length||0)+(host()?people().filter(p=>p.waiting).length:0);
         const tabs=s.mode==='off'?[['',t('Подключение')],['archive',t('Архив')]]:[['',t('Лобби')],['rules',t('Комната')],['team',t('Команда')],['talk',t('Переговоры')],['map',t('Карта')],['archive',t('Архив')],['network',t('Связь')]];
@@ -196,10 +220,11 @@ function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,la
     let pendingUpdate=false,lastContext='';
     function update(){
         const s=room(),self=me();
-        if(s.mode!==lastMode){page='';log=[];metrics={};lastMode=s.mode}
+        if(s.mode!==lastMode){page='';log=[];limit=100;metrics={};lastMode=s.mode}
+        if(!visible()){pinSlot='';return}
         const context=JSON.stringify([i18n.locale,s.mode,s.self,s.round,s.live,viewer.active(),self?.inGame,self?.waiting,self?.key,self?.party]);
         const key=JSON.stringify([context,s.link,{...s.board,markers:undefined},
-            details()?.signed?.[0]?.id,s.people?.map(p=>[p.id,p.waiting,p.key,p.party,p.inGame,p.observer,p.trusted,p.confirmed,p.confirmedId])]);
+            details()?.signed?.[0]?.id,s.people?.map(p=>[p.id,p.online,p.waiting,p.key,p.party,p.inGame,p.observer,p.trusted,p.confirmed,p.confirmedId])]);
         pendingUpdate=key!==pinSlot;
         if(!pendingUpdate)return;
         // A departed player must not retain an editable panel for the old seat.
@@ -211,11 +236,24 @@ function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,la
         if(pendingUpdate&&!body.contains(el.activeElement))update();
     },0));
     body.addEventListener('click',()=>{if(pendingUpdate)queueMicrotask(update)});
+    // Ctrl+Shift+H and minimizing the game can hide a tab without closing it.
+    pane.ownerDocument?.addEventListener('visibilitychange',update);
+    if(el.host)new MutationObserver(update).observe(el.host,{attributes:true,attributeFilter:['inert']});
     function receive(m){
-        if(m.kind==='perf'){metrics=m;if(page==='network')stats()}
-        if(m.kind==='vault'){vault=m.rows;selected=m.selected;if(page==='archive')render()}
-        if(m.kind==='log'){log=m.rows;if(page==='network')render()}
-        if(m.kind==='receipt'){log.push(m.row);if(log.length>1000)log.shift();tab.title=m.row.method+' · '+(m.row.ok?t('Выполнено'):t('Отклонено'));if(page==='network')render()}
+        if(m.kind==='perf')metrics=m;
+        if(m.kind==='vault'){vault=m.rows;selected=m.selected}
+        if(m.kind==='log')log=m.rows.slice(-1000);
+        if(m.kind==='receipt'){log.push(m.row);if(log.length>1000)log.shift()}
+        if(!visible()){pinSlot='';return}
+        if(m.kind==='vault'&&page==='archive')render();
+        if(page!=='network'||!commandList)return;
+        if(m.kind==='perf'||m.kind==='metrics')stats();
+        if(m.kind==='log')showCommands();
+        if(m.kind==='receipt'){
+            commandList.prepend(commandRow(m.row));
+            if(commandList.childElementCount>limit)commandList.lastElementChild.remove();
+            more.hidden=log.length<=limit;
+        }
     }
     return {update,receive,open};
 }

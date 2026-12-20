@@ -8,10 +8,12 @@ function multiplayerConnection(state,t=s=>s) {
     const online=peers.filter(p=>p.online);
     const offline=peers.length-online.length;
     const slow=online.some(p=>p.lag>=3);
-    const ms=online.reduce((max,p)=>Number.isFinite(p.ping)?Math.max(max,p.ping):max,-1);
+    const worst=online.reduce((max,p)=>Number.isFinite(p.ping)&&p.ping>(max?.ping??-1)?p:max,null);
+    const ms=worst?.ping??-1;
     const text=ms>=0?ms+t(' мс'):offline?t('— мс'):t('… мс');
     const target=host?t('Максимальный пинг гостей'):t('Пинг до ведущего');
-    const hint=ms>=0?target+' · '+text:t('Измеряем пинг…');
+    const peer=host&&worst?.name?' · '+worst.name+(worst.observer?' ('+t('наблюдатель')+')':''):'';
+    const hint=ms>=0?target+' · '+text+peer:t('Измеряем пинг…');
     if(offline)return {status:'lost',text,hint:online.length?t('Нет связи с частью гостей. ')+hint:t('Нет связи с гостями')};
     const status=slow||ms>=250?'slow':'good';
     return {status,text,hint:slow?hint+t(' · Отставание в игре'):hint};

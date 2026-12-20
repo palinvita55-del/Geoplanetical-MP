@@ -2,6 +2,17 @@
 // Russian source strings are also the existing wire format for system notices.
 // Only translate UI labels and system messages, never chat or player data.
 const coopMessages = {
+  // Network statistics, archive and data transfer
+  "нет связи": {"en":"offline","de":"offline","zh":"离线"},
+  " · разброс ": {"en":" · jitter ","de":" · Schwankung ","zh":" · 抖动 "},
+  "Очередь · {0} КиБ   |   В пути · {1} КиБ   |   Окно · {2} КиБ": {"en":"Queued · {0} KiB   |   In flight · {1} KiB   |   Window · {2} KiB","de":"Warteschlange · {0} KiB   |   Unterwegs · {1} KiB   |   Fenster · {2} KiB","zh":"排队中 · {0} KiB   |   传输中 · {1} KiB   |   窗口 · {2} KiB"},
+  "Показать ещё": {"en":"Show more","de":"Mehr anzeigen","zh":"显示更多"},
+  "Дождитесь записи контрольной точки.": {"en":"Wait for the checkpoint to be saved.","de":"Warte, bis der Kontrollpunkt gespeichert wurde.","zh":"请等待检查点保存完成。"},
+  "Поток архива завершился с кодом ": {"en":"Archive worker exited with code ","de":"Archivprozess beendet mit Code ","zh":"存档线程已退出，退出代码为 "},
+  "Повреждены климатические данные. Требуется синхронизация.": {"en":"Climate data is corrupted. Synchronization required.","de":"Klimadaten beschädigt. Synchronisierung erforderlich.","zh":"气候数据损坏。需要重新同步。"},
+  "Нарушена последовательность частей сетевого сообщения.": {"en":"Network message parts arrived out of order.","de":"Teile der Netzwerknachricht sind in falscher Reihenfolge eingetroffen.","zh":"网络消息分片顺序错误。"},
+  "Обновите список архива.": {"en":"Refresh the archive list.","de":"Aktualisiere die Archivliste.","zh":"请刷新存档列表。"},
+  "Не удалось восстановить данные карты. Требуется синхронизация.": {"en":"Could not restore map data. Synchronization required.","de":"Kartendaten konnten nicht wiederhergestellt werden. Synchronisierung erforderlich.","zh":"无法恢复地图数据。需要重新同步。"},
   // Map tools
   "Передача координат остановлена. Проверьте получателей.": {"en":"Coordinate sharing stopped. Check the recipients.","de":"Koordinatenfreigabe beendet. Prüfe die Empfänger.","zh":"坐标共享已停止。请检查接收者。"},
   "Выберите получателя в чате.": {"en":"Select a chat recipient.","de":"Wähle einen Empfänger im Chat.","zh":"请在聊天中选择接收者。"},
@@ -921,6 +932,7 @@ function coopI18n(initial,french=new Map()) {
     return text;
   }
   const prefixes=[
+    'Поток архива завершился с кодом ',
     'Укажите путь после ',
     'Личная копия занимает ',
     'Не удалось убрать временный файл контрольной точки · ',

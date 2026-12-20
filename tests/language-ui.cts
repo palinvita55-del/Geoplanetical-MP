@@ -68,6 +68,20 @@ test('switch languages in the login form and a live lobby',{skip:!browser},()=>{
           change('zh');change('en');
           check(find('#gc-body').textContent.includes(caption),tab+' after switching');
         }
+        post({kind:'perf',flow:{queued:1024,flight:2048,window:4096}});
+        post({kind:'log',rows:Array.from({length:101},(_,requestId)=>({
+          requestId,day:1,by:'Готов',method:'demo',reason:'Обновите список архива.'
+        }))});
+        check(find('#gc-body').textContent.includes('In flight · 2 KiB'),'queue statistics');
+        check(find('#gc-body .gc-list').children.length===100,'initial page');
+        change('de');
+        const more=Array.from(root.shadowRoot.querySelectorAll('#gc-body button')).find(b=>b.textContent==='Mehr anzeigen');
+        more.click();
+        check(find('#gc-body .gc-list').children.length===101 && more.hidden,'second page');
+        check(find('#gc-body .gc-list').lastElementChild.textContent.includes('Aktualisiere die Archivliste.'),'localized reason');
+        change('zh');
+        check(find('#gc-body').textContent.includes('窗口 · 4 KiB'),'translated queue statistics');
+        check(find('#gc-body .gc-list').children.length===101,'keep page on language change');
         document.body.textContent='PASS';
       }catch(e){document.body.textContent=e.stack}
     </script>`);

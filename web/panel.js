@@ -1,3 +1,30 @@
+// The UI can receive a new status before the native client has installed it.
+// Sample the applied revision. Unchanged references on an idle revision may
+// skip one check, but never submit the old hash as a second confirmation.
+function coopTelemetry(){
+  let previous=null;
+  return sim=>{
+    const applied=sim?.status?.coop;
+    if(applied?.stamp==null||applied.day!==sim.day||sim.status.fault){
+      previous=null;
+      return;
+    }
+    const views=new Map();
+    const read=id=>{
+      if(!views.has(id)){
+        try{views.set(id,sim.readView(id))}catch{views.set(id,null)}
+      }
+      return views.get(id);
+    };
+    const partial=previous?.sim===sim&&previous.stamp===applied.stamp&&previous.day===sim.day;
+    const changed=partial?{has:id=>read(id)!==previous.views.get(id)}:null;
+    const proof=coopSignature(read('shell'),read('player.control'));
+    const parts=coopSignature.parts(read,partial?{}:null,changed);
+    previous=partial?null:{sim,day:sim.day,stamp:applied.stamp,views};
+    return {stamp:applied.stamp,day:sim.day,proof,parts};
+  };
+}
+
 // Geoplanetical MULTIPLAYER • the window exists only in the launched game process.
 function mountCoop(adapters,version,styles,initial){
   const i18n=coopLabels(initial),{t}=i18n;
@@ -101,7 +128,8 @@ function mountCoop(adapters,version,styles,initial){
           ? node('p',t('Вернитесь в главное меню, чтобы создать сессию или подключиться к ведущему.'))
           : login.form(paint));
     } else if(!lobby) lobby=buildLobby({...tools,backup,content,selector,chat,close:()=>setVisible(false),details:()=>info});
-    else lobby.update();
+    else if(shown)lobby.update();
+    else chat.update(); // Keep recipients and microphone permissions current.
     desk.update();
     if(shown){layout();windows.fit()}
   }
@@ -196,8 +224,9 @@ function mountCoop(adapters,version,styles,initial){
   const bridge = connectGamePort({
     room: () => state, output: write, translate:i18n.message, notice: note, onResult: explain,
     display(value) {
+      // The lobby does not display the day. Backups and offer expiry do.
       const redraw = !value || !info || value.party !== info.party || value.key !== info.key ||
-        value.executive !== info.executive || value.day !== info.day || value.signed?.[0]?.id !== info.signed?.[0]?.id;
+        value.executive !== info.executive || value.signed?.[0]?.id !== info.signed?.[0]?.id;
       if (value?.waitingFor !== info?.waitingFor) connection(state, value?.waitingFor);
       info = value;
       backup.tick(info);
@@ -212,12 +241,22 @@ function mountCoop(adapters,version,styles,initial){
     caption.textContent=i18n.message(label)+(value>=0?' · '+value+'%':'');
   }
   let starting='',mapSeat='';
+  const telemetry=coopTelemetry();
   function receiveRoom(packet) {
     const old=state;
     state=packet;
     const me=state.people?.find(p=>p.id===state.self);
     const changed=old.mode!==state.mode||(old.live&&!state.live)||
         (old.round!=null&&state.round!=null&&old.round!==state.round);
+    if(changed||state.back)telemetry(null);
+    // Private diagnostics never belong to the shared lobby snapshot.
+    if(!changed&&state.mode==='host'&&old.self===state.self){
+      for(const player of state.people||[]){
+        const prior=old.people?.find(p=>p.id===player.id);
+        if(!player.online||!prior?.online||player.key!==prior.key||player.party!==prior.party)continue;
+        player.errors=prior.errors;player.panel=prior.panel;
+      }
+    }
     // A reconnect welcome has no roster. It cannot revoke a seat or erase a draft.
     const seat=state.back&&!me&&!changed?mapSeat:state.live&&me?.inGame?JSON.stringify([me.id,me.observer,me.key,me.party]):'';
     if(changed||(mapSeat&&mapSeat!==seat))map.reset();
@@ -257,12 +296,10 @@ function mountCoop(adapters,version,styles,initial){
   }
 
   setInterval(()=>{
-    if(!state.link||!state.live||!info||state.mode!=='join')return;
-    const sim=window.__geo?.getSim?.();
-    if(!sim)return;
-    const proof=coopSignature(sim.readView('shell'),sim.readView('player.control'));
-    write({kind:'telemetry',value:{stamp:info.stamp,day:sim.day,proof,parts:coopSignature.parts(id=>sim.readView(id))}});
-  },1300);
+    if(!state.link||!state.live||!info||state.mode!=='join'){telemetry(null);return}
+    const value=telemetry(window.__geo?.getSim?.());
+    if(value)write({kind:'telemetry',value});
+  },2000);
   return (chunk,more)=>{
     queue+=chunk;if(more)return;
     const text=queue;queue='';
@@ -270,6 +307,7 @@ function mountCoop(adapters,version,styles,initial){
     switch(packet.kind){
       case 'update-status':windows.updates.receive(packet);break;
       case 'game': bridge.receive(packet.msg); break;
+      case 'clock-push': bridge.pushClock(packet.status); break;
       case 'clock-sync': bridge.pullClock(packet.retry===true); break;
       case 'marker':map.receive(packet.marker,packet.sentAt);break;
       case 'voice':chat.audio.play(packet);break;
@@ -285,7 +323,7 @@ function mountCoop(adapters,version,styles,initial){
           const seat=state.people?.find(p=>p.id===m.id);
           if(seat){seat.ping=m.ms;seat.lag=m.lag;seat.jitter=m.jitter;seat.lost=m.lost;seat.errors=m.errors;seat.panel=m.panel}
         }
-        connection(state, state.live ? info?.waitingFor : null);if(shown)lobby?.metrics();break;
+        connection(state, state.live ? info?.waitingFor : null);if(shown)lobby?.metrics();desk.receive(packet);break;
       case 'progress':
         clearTimeout(progressTimer);progress.hidden=false;
         bar.value=Math.max(0,packet.value);bar.hidden=packet.value<0;

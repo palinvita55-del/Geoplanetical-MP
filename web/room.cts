@@ -10,7 +10,14 @@ const personal=require('./personal.cts');
 const directory=require('./directory.cts');
 const profiles=require('./profile.cts');
 const sync=require('./sync.cts');
-const PROTOCOL='gc-'+require('../mod/mod.json').version+'/27533061/v6';
+const flow=require('./flow.cts'),{climate}=require('./climate.cts'),{viewDelta}=require('./view-delta.cts');
+function gameCodec(){
+   const layers=climate(),data=viewDelta();
+   return {encode:(pkt:any)=>data.encode(layers.encode(pkt)),
+      decode:(pkt:any)=>layers.decode(data.decode(pkt)),
+      reset(){layers.reset();data.reset()}};
+}
+const PROTOCOL='gc-'+require('../mod/mod.json').version+'/27533061/v7';
 const port=41941;
 const fresh=()=>crypto.randomBytes(20).toString('hex');
 const nameOf=(x:any)=>String(x||'Игрок').replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069<>]/g,'').trim().slice(0,24)||'Игрок';
@@ -50,6 +57,9 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  let receiving:any=null,localCountry='',watching=false;
  let worldBusy=false;
  const seats=new Map<string,any>(),pending=new Map<number,any>();
+ const incomingGame=gameCodec(),slices=flow.receiver();
+ const queue=flow.scheduler((id:string,body:string)=>transport({cmd:'send',id,body}),
+    (id:string)=>transport({cmd:'drop',id}));
  const timeline=require('./timeline.cts').timeline(seats);
  const say=(text:string)=>deliver({kind:'note',text});
  let lobby=createLobby(seats);
@@ -60,7 +70,15 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  const vault=profile.folder?require('./vault.cts').vault(profile.folder):null;
  let saving:any=null,tx=0,rx=0,lastCpu=process.cpuUsage(),lastTime=Date.now();
  const worldFrames:any[]=[];
- const vaultList=()=>deliver({kind:'vault',rows:vault?.list()||[],selected:loadingId});
+ let vaultRevision=0;
+ const vaultList=()=>{vaultRevision++;deliver({kind:'vault',rows:vault?.list()||[],selected:loadingId})};
+ function afterCapture(){
+    if(!vault||options.dedicated)return;
+    const id=++vaultRevision;
+    void vault.listAsync().then((rows:any[])=>{
+       if(id===vaultRevision)deliver({kind:'vault',rows,selected:loadingId});
+    }).catch(()=>{if(id===vaultRevision)say('Обновите список архива.')});
+ }
  function localBackup(m:any){
     if(!vault)return say('Недоступно хранилище профиля.');
     try{
@@ -123,7 +141,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
        slot.finish();
     }
  }
- function saveRecord(snapshot:any,title:string,handoff=false,request?:any){
+ async function saveRecord(snapshot:any,title:string,handoff=false,request?:any,consume=false){
+    const instance=host,epoch=roundEpoch;
     const rows=board.rows().filter((s:any)=>s.key||s.observer);
     // Keep saved roles across server restarts, current seats always have priority.
     const seated=new Set(rows.map((s:any)=>s.identity));
@@ -133,10 +152,11 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     profile.save(snapshot.meta,rows);
     if(!vault)return;
     const users=profile.restore(snapshot.meta);
-    const id=vault.capture(snapshot,users,title,{...board.rules,standby:'',reservations:[],signed:snapshot.coopSigned||[]},
-       board.history(seats.get('0'),lobby).filter((r:any)=>!r.channel));
+    const id=await vault.captureAsync(snapshot,users,title,{...board.rules,standby:'',reservations:[],signed:snapshot.coopSigned||[]},
+       board.history(seats.get('0'),lobby).filter((r:any)=>!r.channel),{consume});
+    if(instance!==host||epoch!==roundEpoch||!live)return;
     lastCopy=snapshot.meta.inGameDay;
-    vaultList();
+    afterCapture();
     if(request&&transfer!==request)return id;
     const peer=seats.get(board.rules.standby);
     if(request&&(request.peer!==peer||!peer?.trusted||!peer.online||!peer.key||peer.replica))
@@ -153,9 +173,10 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     const instance=host,epoch=roundEpoch;
     while(saving)await saving;
     if(instance!==host||epoch!==roundEpoch||!live||request&&request!==transfer)return;
-    const job=instance.send('0','save.snapshot',{}).then((r:any)=>{
+    const job=instance.send('0','save.snapshot',{}).then(async(r:any)=>{
        if(instance!==host||epoch!==roundEpoch||!live||!r.ok)throw Error('Не удалось создать контрольную точку.');
-       saveRecord(r.payload,title,handoff,request);
+       await saveRecord(r.payload,title,handoff,request,true);
+       if(instance!==host||epoch!==roundEpoch||!live)return;
        say(title+' · день '+r.payload.meta.inGameDay);
     });
     saving=job;
@@ -204,6 +225,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     const info={kind:'perf',rss:ram.rss,heap:ram.heapUsed,buffers:ram.arrayBuffers,
        cpu:Math.round((u.user+u.system-lastCpu.user-lastCpu.system)/Math.max(1,t-lastTime)/10),
        tx:Math.round(tx*1000/(t-lastTime)),rx:Math.round(rx*1000/(t-lastTime)),
+       flow:mode==='host'?queue.stats():undefined,
        waitingFor:live&&mode==='host'?timeline.first(day,1200)?.name:undefined};
     tx=rx=0;lastTime=t;lastCpu=u;
     if(host?.memory)void host.memory().then((mem:any)=>deliver({...info,simulation:mem.used_heap_size})).catch(()=>{});
@@ -229,7 +251,10 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
        if(seat.conn)send(seat.conn,{kind:'note',text:'Восстановлена роль из сохранения. Проверьте выбор и нажмите «Готов».'});
     }
  }
+ let lastProgress=-2,lastLabel='';
  function updateProgress(value:number,label:string){
+    if(value>0&&value<100&&value===lastProgress&&label===lastLabel)return;
+    lastProgress=value;lastLabel=label;
     deliver({kind:'progress',value,label});
  }
  function refresh(seat:any,views:string[]=[]){
@@ -244,13 +269,33 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
           sync.resetView(seat);
           Object.assign(seat,{ack,behind,lastAck});
        }
+       seat.codec?.reset();
        if(seat.conn)send(seat.conn,{kind:'refresh'});
     }).catch(()=>{}).finally(()=>{seat.refreshing=false});
  }
- function notifyClock(source?:any){
+ // Only a renderer which has already applied a day may opt in. Send a
+ // normal, personalised status on its ordered lane, never another seat's views.
+ async function pushDay(s:any){
+    const instance=host,epoch=roundEpoch,connection=s.conn,target=day;
+    const valid=()=>live&&host===instance&&epoch===roundEpoch&&s.online&&s.conn===connection&&
+        seats.get(s.id)===s&&s.key&&!s.booting&&!s.reopen&&!s.observer&&!s.waiting&&day===target;
+    try{
+       const r=await instance.send(s.id,'clock.pulse',{dtSeconds:0});
+       if(!valid())return;
+       const status=r.payload;
+       if(!r.ok||!status?.coop||status.day!==target)throw Error('clock');
+       sync.filterViews(s,status);
+       status.coop.syncTick=timeline.tick(s,target);
+       dispatch(s,{kind:'game',msg:{...r,requestId:0,clockPush:true,round:lobby.snapshot().round}});
+    }catch{
+       if(valid()){s.fastClock=false;dispatch(s,{kind:'clock-sync',retry:true})}
+    }
+ }
+ function notifyClock(source?:any,changedDay=false){
     for(const s of seats.values()){
        if(s===source||!s.online||!s.key||s.observer||s.reopen||s.waiting||(options.dedicated&&s.id==='0'))continue;
-       dispatch(s,{kind:'clock-sync'});
+       if(changedDay&&s.fastClock&&s.conn&&!s.booting)void pushDay(s);
+       else dispatch(s,{kind:'clock-sync'});
     }
  }
  function absent(){
@@ -272,6 +317,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  function probe(){
     if(mode!=='off')perf();
     if(mode!=='host')return;
+    queue.expire();
     if(live)timeline.remind(day,(s:any)=>dispatch(s,{kind:'clock-sync',retry:true}));
     const records:any[]=[];
     for(const seat of seats.values()){
@@ -283,7 +329,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
        if(!seat.probe||now()-seat.probe>11000){
           seat.probe=now();seat.probeStart=performance.now();send(seat.conn,{kind:'probe',at:seat.probe,day});
        }
-       records.push({id:seat.id,ms:seat.ping,lag:seat.lag||0,jitter:seat.jitter||0,lost:seat.lost||0});
+       records.push({id:seat.id,ms:seat.ping,lag:seat.lag||0,jitter:seat.jitter,lost:seat.lost||0});
     }
     if(records.length){
        deliver({kind:'metrics',records:records.map(r=>({...r,errors:seats.get(r.id)?.errors,panel:seats.get(r.id)?.panel})),day});
@@ -384,8 +430,14 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  function send(id:string,msg:any){
    // Marker expiry is expressed on the host's clock, including on reconnect.
    const timed=msg.kind==='marker'||msg.kind==='people';
+   if(mode==='host'&&msg.kind==='game'){
+      const player=[...seats.values()].find(s=>s.conn===id);
+      if(player)msg=(player.codec??=gameCodec()).encode(msg);
+   }
    const body=wire.pack(timed?{...msg,sentAt:now()}:msg);
-   tx+=Buffer.byteLength(body);transport({cmd:'send',id,body});
+   tx+=Buffer.byteLength(body);
+   if(mode==='host')queue.put(id,msg.kind,body,msg.kind==='save-block'?msg.index:undefined);
+   else transport({cmd:'send',id,body});
  }
  function stopTransfer(seat:any){
     seat.stream?.stop();
@@ -514,7 +566,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          }
          return reject(problem);
       }
-      timeline.reset(seat);
+      timeline.reset(seat);seat.fastClock=false;seat.codec?.reset();
       if(owner){
          if(loadingId&&!payload.savePayload){
             try{
@@ -527,7 +579,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          epoch=++roundEpoch;transfer=null;lastCopy=0;worldFrames.length=0;
          day=0;speed=0;dedicatedPaused=false;board.clearRound();
          for(const player of seats.values()){
-            timeline.reset(player);sync.resetView(player);player.worldVersion=player.worldFloor=null;player.joinedOnce=false;player.panel='';
+            timeline.reset(player);sync.resetView(player);player.codec?.reset();player.fastClock=false;
+            player.worldVersion=player.worldFloor=null;player.joinedOnce=false;player.panel='';
          }
          if(payload.savePayload)publish();
       }
@@ -623,7 +676,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
             }
             const waiting=timeline.first(day,1200);
             if(waiting)status.coop.waitingFor=waiting.name;
-            if(live&&(day!==previousDay||speed!==previousSpeed))notifyClock(seat);
+            if(live&&(day!==previousDay||speed!==previousSpeed))notifyClock(seat,day!==previousDay);
          }
          if(command==='view.subscribe'&&typeof payload.viewId==='string'){
             const panel=payload.viewId.slice(0,68);
@@ -642,7 +695,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
          }
          if(owner && command==='save.snapshot'){
             try{
-               const checkpointId=saveRecord(response.payload,'Сохранение ведущего');
+               const checkpointId=await saveRecord(response.payload,'Сохранение ведущего',false,undefined,!!options.dedicated);
+               if(!stillHere())return;
                if(options.dedicated){
                   if(!checkpointId)throw Error('Архив не подтвердил запись.');
                   respond({...response,payload:{checkpointId,day:response.payload.meta.inGameDay}});
@@ -717,7 +771,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
    if(!session){
       reset();say('Соединение прервано до входа в комнату. Проверьте свободные места и повторите попытку.');return;
    }
-   link=false;report=null;
+   link=false;report=null;slices.reset();incomingGame.reset();
    if(receiving){
       receiving.pause();updateProgress(receiving.percent(),'Ждём восстановления связи');
    }
@@ -736,14 +790,14 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
  function connected(id:string){
     if(mode==='join'){
        send('host',{kind:'hello',protocol:PROTOCOL,mods,name,ticket,identity:profile.identity,cold:resumedCold,
-          transfer:receiving?{requestId:receiving.requestId,index:receiving.index}:null});
+          push:options.pushClock===true,transfer:receiving?{requestId:receiving.requestId,index:receiving.index}:null});
        return;
     }
     const timer=setTimeout(()=>{if(![...seats.values()].some(p=>p.conn===id))transport({cmd:'drop',id})},12000);timer.unref();
  }
  function incoming(id:string,body:string){
-   rx+=Buffer.byteLength(body);
    if(mode==='host'){
+     rx+=Buffer.byteLength(body);
      // Guests send plain JSON only. Binary payloads are reserved for game views from the host.
      const msg=JSON.parse(body);
      if(!msg||typeof msg!=='object')return;
@@ -763,8 +817,10 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
           s={waiting:board.rules.approval,id:fresh(),ticket:fresh(),identity:msg.identity,name:nameOf(msg.name),last:0,busy:0};
           seats.set(s.id,s);
        }
-       if(s.conn)transport({cmd:'drop',id:s.conn});
-       s.conn=id;s.online=true;s.probe=0;s.ping=undefined;s.lag=0;s.worldVersion=null;
+       if(s.conn){queue.remove(s.conn);transport({cmd:'drop',id:s.conn})}
+       const resumeClock=!!(s.fastClock&&msg.push===true&&!msg.cold&&msg.ticket&&live&&s.key);
+       s.codec=gameCodec();s.fastClock=false;
+       s.conn=id;s.online=true;s.probe=0;s.ping=s.jitter=undefined;s.lag=0;s.worldVersion=null;
        timeline.reset(s);sync.resetView(s);
        s.reopen=!!(msg.cold&&s.key&&live);
        if(msg.cold)board.revokeStandby(s);
@@ -774,8 +830,9 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
           const instance=host,epoch=roundEpoch;
           void instance.send(s.id,'coop.resume',{}).then((r:any)=>{
              if(instance!==host||epoch!==roundEpoch||s.conn!==id)return;
-             if(r.ok)dispatch(s,{kind:'clock-sync',retry:true});
-             else transport({cmd:'drop',id});
+             if(!r.ok)return transport({cmd:'drop',id});
+             if(resumeClock&&!s.booting&&!s.reopen&&!s.observer&&!s.waiting)void pushDay(s);
+             else dispatch(s,{kind:'clock-sync',retry:true});
           }).catch(()=>transport({cmd:'drop',id}));
        }
        // A reconnect may precede the worker finishing the snapshot.
@@ -791,8 +848,9 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      }
      const s=[...seats.values()].find(p=>p.conn===id&&p.online);
      if(!s)return;
+     if(msg.kind==='slice-ack'){queue.ack(id,msg);return}
      if(msg.kind==='day-ready'){
-        if(live&&timeline.confirm(s,day,msg))s.lag=0;
+        if(live&&timeline.confirm(s,day,msg)){s.lag=0;s.fastClock=msg.push===true}
         return;
      }
      if(msg.kind==='trust'&&s.key&&vault){
@@ -826,7 +884,13 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
      return;
    }
    if(mode!=='join'||id!=='host')return;
-   const msg=wire.unpack(body);
+   if(body.startsWith('{"kind":"slice",')){
+      const full=slices.take(JSON.parse(body),(id:number,index:number)=>send('host',{kind:'slice-ack',id,index}));
+      if(full===null)return;
+      body=full;
+   }
+   rx+=Buffer.byteLength(body);
+   const msg=incomingGame.decode(wire.unpack(body));
    if(msg.kind==='denied'){
       profile.leave(publicAddress);ticket='';abortGuestSave('Сессия завершена.');reset();
       say(msg.reason||'Не удалось подключиться.');return
@@ -874,6 +938,11 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
    }else if(msg.kind==='game'&&link){
       const m=msg.msg;
       if(m.type==='response'){
+        if(m.clockPush===true&&m.requestId===0){
+           if(options.pushClock&&live&&localCountry&&!pendingShutdown&&!watching&&guestRound===m.round)
+              deliver({kind:'clock-push',status:m.payload});
+           return;
+        }
         if(!pending.has(m.requestId))return;
         if(receiving && receiving.requestId===m.requestId){
            if(!m.ok)finishGuestSave(m);
@@ -889,7 +958,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
    stopTransfer(s);
    board.forget(s);seats.delete(s.id);
    archived=archived.filter(r=>r.identity!==s.identity);
-   if(s.conn)transport({cmd:'drop',id:s.conn});
+   if(s.conn){queue.remove(s.conn);transport({cmd:'drop',id:s.conn})}
    if(host&&live&&s.key)void host.send(s.id,'coop.release',{}).catch(()=>{});
    publish();
  }
@@ -898,7 +967,8 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     stopping=false;leaving=false;pendingShutdown=false;guestRound=undefined;roundEpoch++;writeTail=null;transfer=null;
     cancelDiscovery();server=null;archived=[];resumedCold=false;report=null;day=0;
     for (const seat of seats.values())stopTransfer(seat);
-    receiving?.stop();receiving=null;localCountry='';watching=false;
+    receiving?.stop();receiving=null;localCountry='';watching=false;lastProgress=-2;lastLabel='';
+    queue.reset();slices.reset();incomingGame.reset();vaultRevision++;
     transport({cmd:'reset'});
     incomingBackup?.abort();incomingBackup=null;standbyReady=false;loadingId='';lastCopy=-1;saving=null;worldFrames.length=0;speed=0;dedicatedPaused=false;dedicatedTarget=0;host?.stop();host=null;seats.clear();board=makeBoard();pending.clear();lobby=createLobby(seats);
     mode='off';session='';ticket='';link=false;live=false;invite=null;attempts=0;login=null;seed='';publicAddress='';publish();
@@ -933,7 +1003,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
     }else if(m.kind==='history-clear'&&mode==='off'){
       profile.clear();deliver({kind:'recent',items:profile.history()});
     }else if(m.kind==='day-ready'&&mode==='join'&&link&&live&&!pendingShutdown&&localCountry&&!watching){
-      send('host',{kind:'day-ready',day:m.day,tick:m.tick});
+      send('host',{kind:'day-ready',day:m.day,tick:m.tick,push:options.pushClock===true});
     }else if(m.kind==='telemetry'&&mode==='join'&&link&&live&&!pendingShutdown&&localCountry){
       report={value:m.value,time:now()};
     }else if(m.kind==='resync'&&link&&live){
@@ -991,6 +1061,7 @@ function createRoom(game:string,transport:(arg:any)=>void,deliver:(msg:any)=>any
    else if(e.ev==='close'){
       if(mode==='join'&&e.id==='host')disconnected();
       if(mode==='host'){
+         queue.remove(e.id);
          const s=[...seats.values()].find(p=>p.conn===e.id);
          if(s){s.stream?.pause();s.replica=null;s.online=false;s.conn=null;s.left=now();s.lost=(s.lost||0)+1;sync.resetView(s);
            if(!s.key&&!s.observer)s.ready=false;

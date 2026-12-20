@@ -158,6 +158,125 @@ test('the first day waits for the real client and hidden windows acknowledge app
     check.equal(requests.length,4);
 });
 
+test('direct push uses the port FIFO, applies before ACK and needs no pull during a snapshot',async(t:any)=>{
+    const {io,client,requests,ready,answer,until,boot,sim}=clockPort(t);
+    await boot();
+    const snapshot=client.request('save.snapshot');
+    await until(()=>requests.length===2);
+    const status={sessionEpoch:1,commitRevision:6,day:6,speedIdx:2,coop:{syncTick:'pushed',version:6},views:{shell:{day:6}}};
+    io.pushClock(status);
+    check.equal(ready.length,1);
+    await until(()=>ready.length===2);
+    check.equal(sim.day,6);check.equal(sim.status.views.shell.day,6);
+    check.deepEqual(ready.at(-1),{kind:'day-ready',day:6,tick:'pushed'});
+    io.pushClock({...status,day:5});io.pushClock({...status,sessionEpoch:2,day:7});
+    io.pushClock({...status,day:7,coop:{...status.coop,key:'other',syncTick:'wrong-role'}});
+    await new Promise(resolve=>setTimeout(resolve,10));
+    check.equal(ready.length,2);check.equal(sim.day,6);check.equal(requests.length,2);
+    answer(1,5,0,'old');await snapshot;
+});
+
+function nextDay(version=6,tick='pushed'){
+    return {sessionEpoch:1,commitRevision:version,day:6,speedIdx:2,
+        coop:{syncTick:tick,version},views:{shell:{day:6},'globe.effects':{active:true}}};
+}
+
+test('a panel reply cannot jump ahead of the pushed day that owns an omitted layer',async(t:any)=>{
+    const {io,client,requests,ready,until,boot,sim}=clockPort(t);
+    await boot();
+    const order:number[]=[],views:any={},install=client.applyStatus;
+    client.applyStatus=(status:any)=>{
+        order.push(status.coop.version);
+        Object.assign(views,status.views);
+        install(status);
+    };
+    io.answer('offer','accept');
+    io.pushClock(nextDay());
+    const status={...nextDay(7),views:{shell:{day:6,peace:true}}};
+    io.receive({type:'response',requestId:requests.at(-1).requestId,ok:true,sessionEpoch:1,
+        payload:{result:{ok:true},status}});
+    check.equal(sim.day,5);
+    await until(()=>order.length===2);
+    check.deepEqual(order,[6,7]);
+    check.ok(views['globe.effects'].active&&views.shell.peace);
+    check.equal(ready.length,2);
+    check.deepEqual(ready.at(-1),{kind:'day-ready',day:6,tick:'pushed'});
+});
+
+test('a failed pushed status cannot be acknowledged via a cached pulse before repair',async(t:any)=>{
+    const {io,client,requests,ready,answer,until,boot,sim}=clockPort(t);
+    await boot();
+    const install=client.applyStatus;
+    client.applyStatus=()=>{throw Error('rejected view')};
+    io.pushClock(nextDay());
+    await until(()=>ready.length===2);
+    check.deepEqual(ready[1],{kind:'resync'});
+    client.applyStatus=install;
+    const cached=await client.request('clock.pulse',{dtSeconds:0});
+    install(cached);
+    check.equal(sim.day,5);check.equal(ready.length,2);
+    io.pushClock(nextDay(7));
+    io.repair();
+    await until(()=>requests.length===2);
+    check.equal(requests[1].command,'clock.pulse');
+    check.equal(ready.length,2);
+    answer(1,6,2,'pushed',7);
+    await until(()=>ready.length===3);
+    check.deepEqual(ready.at(-1),{kind:'day-ready',day:6,tick:'pushed'});
+});
+
+test('reconnect discards both a pending marker and a follow-up from the previous connection',async(t:any)=>{
+    const {io,room,requests,ready,until,boot,sim}=clockPort(t);
+    await boot();
+    io.pushClock(nextDay());
+    io.pushClock(nextDay(7));
+    room.link=false;
+    room.link=true;
+    io.resume();
+    await until(()=>requests.length===2);
+    check.equal(ready.length,1);check.equal(sim.day,5);
+    io.pushClock(nextDay(7,'fresh'));
+    await until(()=>ready.length===2);
+    check.deepEqual(ready[1],{kind:'day-ready',day:6,tick:'fresh'});
+    check.equal(sim.status.coop.version,7);
+});
+
+test('an older native response arriving after a push cannot roll its day back',async(t:any)=>{
+    const {io,client,requests,ready,answer,until,boot,sim}=clockPort(t);
+    await boot();
+    const pulse=client.request('clock.pulse',{dtSeconds:0});
+    await until(()=>requests.length===2);
+    io.pushClock(nextDay());
+    answer(1,5,0,'first');
+    const status=await pulse;
+    check.equal(status.day,6);check.equal(sim.day,6);
+    client.applyStatus(status);
+    check.equal(ready.length,2);
+    check.deepEqual(ready.at(-1),{kind:'day-ready',day:6,tick:'pushed'});
+});
+
+test('a pulse queued behind a save uses the connection at actual dispatch',async(t:any)=>{
+    const {io,room,client,requests,ready,answer,until,boot,sim}=clockPort(t);
+    await boot();
+    const dispatch=client.request;
+    let release!:()=>void;
+    const blocked=new Promise<void>(ok=>release=ok);
+    client.request=async(...args:any[])=>{await blocked;return dispatch(...args)};
+    io.pullClock();
+    room.link=false;
+    room.link=true;
+    io.resume();
+    check.equal(requests.length,1);
+    release();
+    await until(()=>requests.length===2);
+    answer(1,5,0,'fresh',8);
+    await until(()=>ready.length===2);
+    check.equal(sim.status.coop.syncTick,'fresh');
+    check.deepEqual(ready.at(-1),{kind:'day-ready',day:5,tick:'fresh'});
+    await until(()=>requests.length===3);
+    answer(2,5,0,'fresh',8);
+});
+
 test('guest forwards player pauses and resume but never a dialog pause or a stale day',async(t:any)=>{
     const {io,client,requests,ready,answer,until,boot,sim}=clockPort(t);
     await boot();

@@ -2,6 +2,8 @@ const {log:localLog,language}=require('./language.cts');
 // Content-addressed native save parts. The manifest is committed last.
 // Never trust a path, slot id or compressed byte count from a peer.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),z=require('node:zlib');
+const background=require('./archive.cts');
+const {isMarkedAsUntransferable}=require('node:worker_threads');
 const ids=['core','countries','construction','cgetrade','people','finance','transport','statistics'];
 // Keep native versions intact. The game validates the old schema when booting.
 const saveVersions=new Set(['1.2.7','1.2.8']);
@@ -22,9 +24,11 @@ function verify(m:any){
     }
     requireValid(raw<=640*1024*1024&&total<=250*1024*1024&&JSON.stringify(m).length<500000);
 }
-function vault(folder:string){
+function vault(folder:string,create=true){
     const dir=path.join(folder,'checkpoints-v1');
-    fs.mkdirSync(dir,{recursive:true});
+    if(create)fs.mkdirSync(dir,{recursive:true});
+    const ensureIdle=()=>background.ensureIdle(folder);
+    const listAsync=()=>background.run(folder);
     const loc=(hash:string,ext='.bin')=>{requireValid(valid(hash));return path.join(dir,hash+ext)};
     const tmp=()=>path.join(dir,crypto.randomUUID()+'.part');
     function discard(t:string){
@@ -101,6 +105,7 @@ function vault(folder:string){
         }
     }
     function capture(snapshot:any,players:any[],title:string,settings:any,chat:any[]){
+        ensureIdle();
         const payloads=new Map();
         const parts=snapshot.artifact.parts.map(({id,rawBytes,compression,bytes}:any)=>{
             const data=Buffer.from(bytes),hash=digest(data);payloads.set(hash,data);
@@ -110,6 +115,17 @@ function vault(folder:string){
         verify(m);
         for(const p of parts)if(!has(p))write(loc(p.hash),payloads.get(p.hash));
         return commit(m);
+    }
+    // The local game may still need the very same buffers for its .gsav.
+    // Only one-shot checkpoints may give up ownership of native ArrayBuffers.
+    async function captureAsync(snapshot:any,players:any[],title:string,settings:any,chat:any[],options:{consume?:boolean}={}):Promise<string>{
+        const transfer=new Set<ArrayBuffer>();
+        const parts=snapshot.artifact.parts.map(({id,rawBytes,compression,bytes}:any)=>{
+            if(options.consume===true&&bytes instanceof ArrayBuffer&&!isMarkedAsUntransferable(bytes))transfer.add(bytes);
+            return {id,rawBytes,compression,bytes};
+        });
+        const input={meta:snapshot.meta,artifact:{parts}};
+        return background.run(folder,[input,players,title,settings,chat],[...transfer]);
     }
     function readPart(p:any){
         const file=loc(p.hash);
@@ -131,11 +147,13 @@ function vault(folder:string){
         return {meta:m.meta,parts,formatVersion:3};
     }
     function pin(id:string,keep:boolean){
+        ensureIdle();
         const m=read(id),file=loc(id,'.pin');
         if(keep||m.title==='Ручная копия')write(file,keep?'1':'0');
         else if(fs.existsSync(file))fs.unlinkSync(file);
     }
     function archive(id:string){
+        ensureIdle();
         const m=read(id);
         const bytes=Buffer.from(JSON.stringify(m)),size=Buffer.alloc(4);size.writeUInt32BE(bytes.length);
         const name=path.join(dir,'Coop-'+id.slice(0,12)+'.gcpack');
@@ -145,6 +163,7 @@ function vault(folder:string){
         return name;
     }
     function importFile(name:string){
+        ensureIdle();
         requireValid(fs.statSync(name).size<=252*1024*1024);
         const bytes=fs.readFileSync(name);requireValid(bytes.length>=8&&bytes.toString('ascii',0,4)==='GCP1');
         let offset=8+bytes.readUInt32BE(4);requireValid(offset<bytes.length&&offset<2000000);
@@ -169,15 +188,18 @@ function vault(folder:string){
         }finally{fs.closeSync(file)}
     }
     function receive(m:any){
+        ensureIdle();
         verify(m);
         let index=0,offset=0,t='';
         const abort=()=>{if(t)discard(t);t=''};
         function next(){
+            ensureIdle();
             while(index<8&&!offset&&has(m.parts[index]))index++;
             if(index===8)return {done:commit(m)};
             return {index,offset};
         }
         function push(b:any){
+            ensureIdle();
             const p=m.parts[index];
             requireValid(p&&index===b.index&&offset===b.offset&&typeof b.data==='string'&&b.data.length<=chunk*2);
             const bytes=Buffer.from(b.data,'base64');requireValid(bytes.length===Math.min(chunk,p.size-offset));
@@ -190,6 +212,6 @@ function vault(folder:string){
         }
         return {next,push,abort};
     }
-    return {read,list,load,pin,capture,archive,importFile,block,receive};
+    return {read,list,listAsync,load,pin,capture,captureAsync,archive,importFile,block,receive};
 }
 module.exports={vault,verify};

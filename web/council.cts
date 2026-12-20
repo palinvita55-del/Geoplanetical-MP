@@ -94,8 +94,8 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
         }
         return group.includes(s)?{title,ids:group.map(p=>p.id)}:null;
     }
-    function send(group:any,msg:any){
-        for(const p of all())if(p.online&&!p.waiting&&(!group.ids||group.ids.includes(p.id)))dispatch(p,msg);
+    function send(group:any,msg:any,skip?:any){
+        for(const p of all())if(p!==skip&&p.online&&!p.waiting&&(!group.ids||group.ids.includes(p.id)))dispatch(p,msg);
     }
     function visible(s:any,row:any){
         return audience.has(row.number)&&(!audience.get(row.number)||audience.get(row.number).includes(s.id));
@@ -127,7 +127,7 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
         if(!group||!s.online||(!s.key&&!s.observer&&m.action!=='voice'))return;
         if(m.action==='voice'){
             if(typeof m.audio!=='string'||m.audio.length>34000||!/^[\w+/=]+$/.test(m.audio)||clock()-(s.voiceAt||0)<55)return;
-            s.voiceAt=clock();send(group,{kind:'voice',id:s.id,audio:m.audio});return;
+            s.voiceAt=clock();send(group,{kind:'voice',id:s.id,audio:m.audio},s);return;
         }
         if(!validPoints(m.points))return;
         const type=['cursor','camera','region','line','arrow','pin','rally','note','bookmark'].includes(m.type)?m.type:'pin';
@@ -143,7 +143,9 @@ function council(seats:Map<string,any>,dispatch:any,clock=Date.now){
         if(!background){
             active(markers);markers.push({...marker,ids:group.ids});if(markers.length>80)markers.shift();
         }
-        send(group,{kind:'marker',marker});
+        // The sender cannot follow their own camera. A cursor or a manual mark
+        // still needs its echo to appear on the sender's map.
+        send(group,{kind:'marker',marker},type==='camera'?s:undefined);
     }
     function check(s:any,choice:any){
         if(s.waiting)return 'Дождитесь допуска ведущего.';
