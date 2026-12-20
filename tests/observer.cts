@@ -14,7 +14,7 @@ async function check({page,evalUi,until,request,latest,log,pingVisible}:any){
      await d.wait(1000);
      const metrics=await page.send('Page.getLayoutMetrics');
      const zoom=metrics.cssVisualViewport?.zoom||await evalUi('return devicePixelRatio');
-     const data=await page.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:Math.floor(centered[0]*zoom),height:Math.floor(centered[1]*zoom),scale:0.5}});
+     const data=await page.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:Math.floor(centered[0]*zoom),height:Math.floor(centered[1]*zoom),scale:0.85}});
      fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(data.data,'base64'));
   };
   await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:Math.floor(centered[0]/2),y:Math.floor(centered[1]/2)});

@@ -1,12 +1,13 @@
+const {log:localLog}=require('./language.cts');
 // Only the specific game process launched here is eligible. The debugger endpoint
 // never travels over the game transport. All remote data are arguments, not scripts.
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net');
 const {spawn,execFileSync}=require('node:child_process');
 const wait=(n:number)=>new Promise(resolve=>setTimeout(resolve,n));
-const win=(bin:string,...args:string[])=>execFileSync(path.join(process.env.SystemRoot,'System32',bin),args,{encoding:'utf8',windowsHide:true});
+const win=(bin:string,...args:string[])=>execFileSync(path.join(process.env.SystemRoot,'System32',bin),args,{encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','pipe']});
 function locate(){
   const at=process.argv.indexOf('--game');
-  const candidates:string[]=at>=0?[process.argv[at+1]]:[];
+  const installed=(game:string)=>!!game&&fs.existsSync(path.join(game,'Geoplanetical.exe'))&&fs.existsSync(path.join(game,'resources','app.asar'));
   const wrapped=process.argv.indexOf('--steam-launch');
   if(wrapped>=0){
     const file=process.argv[wrapped+1]||'';
@@ -16,6 +17,11 @@ function locate(){
     if(!fs.existsSync(path.join(game,'resources','app.asar')))throw Error('Не найдены ресурсы игры рядом с EXE.');
     return fs.realpathSync(game);
   }
+  if(at>=0){
+    const game=process.argv[at+1];
+    if(!installed(game))throw Error('Не найдена установленная игра в папке после --game.');
+    return fs.realpathSync(game);
+  }
   let base=path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','Steam');
   try{base=win('reg.exe','query','HKCU\\Software\\Valve\\Steam','/v','SteamPath').split('REG_SZ').pop().trim()||base}catch{}
   const libs=[base];
@@ -23,8 +29,10 @@ function locate(){
     const raw=fs.readFileSync(path.join(base,'steamapps','libraryfolders.vdf'),'utf8');
     for(const entry of raw.matchAll(/"path"\s+"([^"]+)"/g))libs.push(entry[1].replace(/\\\\/g,'\\'));
   }catch{}
-  for(const lib of libs)candidates.push(path.join(lib,'steamapps','common','Geoplanetical'));
-  for(const game of candidates)if(game&&fs.existsSync(path.join(game,'Geoplanetical.exe'))&&fs.existsSync(path.join(game,'resources','app.asar')))return fs.realpathSync(game);
+  for(const lib of new Set(libs)){
+    const game=path.join(lib,'steamapps','common','Geoplanetical');
+    if(installed(game))return fs.realpathSync(game);
+  }
   throw Error('Игра не найдена. Укажите --game "путь к Geoplanetical"');
 }
 function install(){
@@ -40,7 +48,17 @@ function install(){
   if (marker.version !== expected.version) {
     // Only exact stock markers from prior releases may be replaced.
     const hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
-    if (!['fad9ac06dd065313c9b98cf95c9e9c15d09dd018305620cc3e78c048bda59d03',
+    if (!['1b1807fd3ad855cc384a36e29874d58ae990871976c56281d0f864feeced5d70',
+          'c8a30a0f693b8a59a69119568f3da84cdb2d56325008ef137b3996e457780814',
+          'f76a9e0bc23eb90f2ab81fe0a4b468f9bceb14a39310f690bcce27c091cdbfbb',
+          '5c5104b7ba148bc277f7e765e586ebb6b933fa33dc8b4eb4e364bf36cc699f77',
+          '1e7e6818453d0f743cd9afd9144e31aa53f0e3cf5241f2a14a09a72d9e802ed0',
+          '4cd05c40a1e52356cf9ad5c575e115855b8750858f51502c9f2cafb8063c6c8b',
+          'c56a1151600c52a3175072ffb5a1b10591798cd26081ece15ca4c2f2a6d1e8d2',
+          'fc57cd7e18b62e0c4aac466bd6ca3716832020258f3d0b581c0764597fe46fdc',
+          'e6c2fd8c46f17f48938db3c25cb4701c433bfcecac8728992982985d4fc96c03',
+          '1b0d686a81e4929153e547a4e5e0a30f6dc969cd9e9a313d5a3eaadf830ffe84',
+          'fad9ac06dd065313c9b98cf95c9e9c15d09dd018305620cc3e78c048bda59d03',
           '3ba25cde7576829499483b3ea1c0333973f8f1c4b87d9fa0ae27934eb4acf44c',
           '4bf3bbde5fa67f99db875f35be8d4ce5c8373e55b9901a66fc3a638feadaac43',
           'b2b476a77f866d486c2f2ff16a7b03bcdac5e366536ab301234bf74c2b52622e',
@@ -86,9 +104,9 @@ async function launch(game:string,testing=false){
   if(testing)args.push('--user-data-dir='+path.join(process.env.APPDATA,'Geoplanetical'));
   const local=path.resolve(__dirname,'..','runtime');
   const child=spawn(path.join(game,'Geoplanetical.exe'),args,{cwd:local,windowsHide:testing,stdio:'ignore'});
-  if(testing)child.on('exit',(c:number)=>console.error('Game exit',c));
+  if(testing)child.on('exit',(c:number)=>localLog('Игра завершилась с кодом',c));
   let closed=false;
-  child.once('error',(e:any)=>{console.error(e.message);closed=true});child.once('exit',()=>{closed=true});
+  child.once('error',(e:any)=>{localLog(e.message);closed=true});child.once('exit',()=>{closed=true});
   async function connect(){
     let info=null;
     for(let i=0;i<100&&!closed;i++){
@@ -127,7 +145,7 @@ async function launch(game:string,testing=false){
     const evaluate=async(expression:string,byValue=true)=>(await send('Runtime.evaluate',{expression,returnByValue:byValue,awaitPromise:true})).result;
     await send('Runtime.enable');
     await send('Runtime.addBinding',{name:'__gcSend'});
-    console.error('Установлено соединение с локальной игрой, PID',child.pid);
+    localLog('Установлено соединение с локальной игрой, PID',child.pid);
     let obj='';
     return {evaluate,send,closed:()=>closed,
       receive:(f:(s:string)=>void)=>{receiver=f},onClose:(f:()=>void)=>{onClosed=f},
@@ -153,4 +171,4 @@ async function launch(game:string,testing=false){
   }
   try{return await connect()}catch(e){if(!closed&&child.exitCode===null)child.kill();throw e}
 }
-module.exports={launch,locate,install,wait,vanilla};
+module.exports={launch,locate,install,wait,vanilla,ensureClosed};

@@ -5,7 +5,8 @@ const limit = 320;
 const clean = (text:string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
     .replace(/\s+/g,' ').trim();
 type Choice = {key:string,party:string,observer?:false} | {observer:true,key?:never,party?:never};
-type Entry = {key:string, government:string, parties:string[]};
+type PartyName = {customName?:string, noun?:string, comp?:string, qual?:string};
+type Entry = {key:string, government:string, parties:string[], partyNames?:Record<string,PartyName>};
 
 function createLobby(seats:Map<string,any>, now = Date.now) {
     const catalogue = new Map<string,Entry>();
@@ -26,9 +27,10 @@ function createLobby(seats:Map<string,any>, now = Date.now) {
     }
     function snapshot() {
         const people = [...seats.values()].map(s => ({
-            id:s.id, name:s.name, online:s.online, key:s.key, party:s.party,
+            id:s.id, name:s.name, online:s.online,waiting:!!s.waiting,trusted:!!s.trusted,confirmed:s.confirmed,confirmedId:s.confirmedId?.slice(0,10), key:s.key, party:s.party,
             choice:s.choice ? {...s.choice} : null, ready:!!s.ready, observer:!!(s.observer||s.choice?.observer),
-            inGame:!!(s.key||s.observer), returning:!!s.reopen, ping:s.ping, lag:s.lag||0
+            inGame:!!(s.key||s.observer), returning:!!s.reopen, ping:s.online?s.ping:undefined, lag:s.lag||0,
+            jitter:s.online?s.jitter:undefined, lost:s.lost
         }));
         return {stage, round, restoring, people, canStart:readyToLaunch()};
     }

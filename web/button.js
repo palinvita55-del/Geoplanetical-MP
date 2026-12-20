@@ -1,29 +1,30 @@
 // Guests see their own round trip. The host sees the highest current guest ping.
-function multiplayerConnection(state) {
+function multiplayerConnection(state,t=s=>s) {
     const host=state.mode==='host';
     if(!host&&state.mode!=='join')return {status:'idle',text:'',hint:''};
-    if(!state.link)return {status:'lost',text:'— мс',hint:'Связь потеряна. Переподключение…'};
+    if(!state.link)return {status:'lost',text:t('— мс'),hint:t('Связь потеряна. Переподключение…')};
     const peers=(state.people||[]).filter(p=>host?p.id!==state.self:p.id===state.self);
-    if(host&&!peers.length)return {status:'good',text:'',hint:'Сессия открыта. Ожидание гостей'};
+    if(host&&!peers.length)return {status:'good',text:'',hint:t('Сессия открыта. Ожидание гостей')};
     const online=peers.filter(p=>p.online);
     const offline=peers.length-online.length;
     const slow=online.some(p=>p.lag>=3);
-    const ms=online.reduce((max,p)=>Number.isFinite(p.ping)?Math.max(max,p.ping):max,-1);
-    const text=ms>=0?ms+' мс':offline?'— мс':'… мс';
-    const target=host?'Максимальный пинг гостей':'Пинг до ведущего';
-    const hint=ms>=0?target+' · '+text:'Измеряем пинг…';
-    if(offline)return {status:'lost',text,hint:online.length?'Нет связи с частью гостей. '+hint:'Нет связи с гостями'};
+    const worst=online.reduce((max,p)=>Number.isFinite(p.ping)&&p.ping>(max?.ping??-1)?p:max,null);
+    const ms=worst?.ping??-1;
+    const text=ms>=0?ms+t(' мс'):offline?t('— мс'):t('… мс');
+    const target=host?t('Максимальный пинг гостей'):t('Пинг до ведущего');
+    const peer=host&&worst?.name?' · '+worst.name+(worst.observer?' ('+t('наблюдатель')+')':''):'';
+    const hint=ms>=0?target+' · '+text+peer:t('Измеряем пинг…');
+    if(offline)return {status:'lost',text,hint:online.length?t('Нет связи с частью гостей. ')+hint:t('Нет связи с гостями')};
     const status=slow||ms>=250?'slow':'good';
-    return {status,text,hint:slow?hint+' · Отставание в игре':hint};
+    return {status,text,hint:slow?hint+t(' · Отставание в игре'):hint};
 }
 
 // The position is a fraction of the available space, independent of resolution.
-function mountMultiplayerButton(element, panel, toggle) {
+function mountMultiplayerButton(element, panel, toggle, t) {
     const button = document.createElement('button');
     button.id = 'tab';
     button.type = 'button';
     button.setAttribute('aria-controls','room-window');
-    const moveHint = 'Перетащите мышью, чтобы переместить';
     const emblem = document.createElementNS('http://www.w3.org/2000/svg','svg');
     emblem.setAttribute('viewBox','0 0 32 32');
     emblem.setAttribute('aria-hidden','true');
@@ -41,24 +42,27 @@ function mountMultiplayerButton(element, panel, toggle) {
         draw('circle',{cx,cy,r:2.55,fill:'currentColor',stroke:'var(--body)'});
     }
     const label=document.createElement('span');
-    label.textContent='Мультиплеер';
     const grip=document.createElement('i');
     grip.setAttribute('aria-hidden','true');
     const ping=document.createElement('span');
     ping.id='tab-ping';
     button.append(emblem,label,ping,grip);
-    function connection(state){
-        const {status,text,hint}=multiplayerConnection(state);
-        button.dataset.connection=status;
+    function connection(state, waitingFor){
+        const {status,text,hint}=multiplayerConnection(state,t);
+        const title=t('Мультиплеер');
+        if(label.textContent!==title)label.textContent=title;
+        const delayed=!!(state.link && state.live && waitingFor);
+        button.dataset.connection=delayed&&status==='good'?'slow':status;
         ping.hidden=!text;
         if(ping.textContent!==text)ping.textContent=text;
-        const description=hint?'Мультиплеер · '+hint:'Мультиплеер';
-        button.title=description+'\n'+moveHint;
+        const description=(hint?title+' · '+hint:title)+
+            (delayed?' · '+t('Ждём синхронизации с игроком ')+waitingFor:'');
+        button.title=description+'\n'+t('Перетащите мышью, чтобы переместить');
         button.setAttribute('aria-label',description);
     }
     connection({mode:'off'});
     element.append(button);
-    const key='geoplanetical-coop.position.v1';
+    let key='geoplanetical-coop.position.v1';
     const clamp=(n,max)=>Math.min(Math.max(0,n),Math.max(0,max));
     const edges=()=>({
         w: Math.max(0,element.host.clientWidth-button.offsetWidth-24),
@@ -94,6 +98,13 @@ function mountMultiplayerButton(element, panel, toggle) {
         button.style.top=Math.round(12+clamp(relative.y*h,h))+'px';
         placeWindow();
     }
+    button.addEventListener('gc-layout',e=>{
+        const next='geoplanetical-coop.position.v1'+(e.detail?'.map':'');
+        if(next===key)return;
+        key=next;
+        try{const pos=JSON.parse(localStorage.getItem(key));if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y))relative=pos}catch{}
+        layout();
+    });
     const remember=()=>{try{localStorage.setItem(key,JSON.stringify(relative))}catch{}};
     function move(left,top) {
         const {w,h}=edges();

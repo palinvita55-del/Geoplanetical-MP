@@ -83,6 +83,33 @@ test('country search prioritizes exact aliases over internal substrings',()=>{
     for (const q of ['РФ','россия','RU','643','российская фед'])assert.equal(ui.options(q)[0]?.key,'643');
     assert.equal(ui.options('Норфолк')[0]?.key,'574');
 });
+test('party choices keep their IDs and use game labels when available',()=>{
+    const file=require('node:path').join(__dirname,'..','web','setup.js');
+    const features=[{__key:'643',__a2:'RU',__playable:true},{__key:'804',__a2:'UA',__playable:true}];
+    const context={window:{__geo:{world:{features}}},document:{getElementById:()=>null}};
+    const setup=require('node:vm').runInNewContext(require('node:fs').readFileSync(file,'utf8')+'\ncreateCampaignSelector',context);
+    const ui=setup(null,null,null,null,require('../web/i18n.js')('ru'));
+    ui.catalog([{key:'643',government:'ER',parties:['ER','KPRF']},{key:'804',government:'SN',parties:['SN','ES']}]);
+    assert.equal(ui.partyName('643','ER'),'Правительство · ER');
+    assert.equal(ui.partyName('643','KPRF'),'KPRF');
+    assert.equal(ui.partyName('804','ES'),'ES');
+    const words:Record<string,string>={
+        'party.noun.concord':'согласие','party.comp.sovereignty':'за суверенитет',
+        'party.noun.circle':'круг','party.gender.circle':'m'
+    };
+    Object.assign(context.window.__geo,{i18n:{getLocale:()=>'ru',t:(key:string,args:any)=>{
+        if(key==='party.composeComplement')return args.noun+' '+args.comp;
+        if(key==='party.compose')return args.qual+' '+args.noun;
+        if(key==='party.qual.national' && args.g==='m')return 'национальный';
+        return words[key]||key;
+    }}});
+    const partyNames={ER:{noun:'concord',comp:'sovereignty',qual:'national'},LDPR:{noun:'circle',qual:'national'},SR:{customName:'Имя игрока'}};
+    ui.catalog([{key:'643',government:'ER',parties:['ER','LDPR','SR'],partyNames}]);
+    assert.equal(ui.partyName('643','ER'),'Правительство · Согласие за суверенитет');
+    assert.equal(ui.partyName('643','LDPR'),'Национальный круг');
+    assert.equal(ui.partyName('643','SR'),'Имя игрока');
+    assert.equal(ui.countries.get('643').government,'ER');
+});
 test('a spectator is a lobby member without country, party, boot or player authority',()=>{
     const {lobby,host,guest}=fixture();
     assert.ok(lobby.choose(host,undefined,undefined,true));

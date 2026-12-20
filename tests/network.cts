@@ -51,6 +51,7 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
     else if(msg.kind==='chat')state.chat.push(msg.row);
     else if(msg.kind==='note'){state.note=msg.text;log('notice',msg.text)}
     else if(msg.kind==='offline')state.offline=true;
+    else if(msg.kind==='marker')state.marker=msg.marker;
     else if(msg.kind==='world'){state.world=msg.view;state.frames=(state.frames||0)+1}
     else if(msg.kind==='metrics')state.metrics=msg.records;
     else if(msg.kind==='refresh')state.refreshes=(state.refreshes||0)+1;
@@ -61,8 +62,17 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
     if(event.ev==='close')state.ignoreBlocks=false;
     if(event.ev==='data'&&event.body.length<1000&&event.body.includes('Команда уже обработана'))state.duplicate=true;
     if(state.ignoreBlocks && event.ev==='data')return;
-    if(state.reconnected && state.blocks===2 && event.ev==='data' && event.body?.startsWith('{"kind":"save-block"') && state.resumedAt==null)state.resumedAt=JSON.parse(event.body).index;
-    if(state.breakCopy && event.ev==='data' && event.body?.startsWith('{"kind":"save-block"')){
+    // Interrupt before delivery of the second logical block. Its first
+    // slice carries the file block number even when the payload is compressed.
+    let block;
+    if(event.ev==='data'&&(state.breakCopy||state.reconnected&&state.resumedAt==null)){
+       if(event.body?.startsWith('{"kind":"save-block"'))block=JSON.parse(event.body).index;
+       else if(event.body?.startsWith('{"kind":"slice"')){
+          const part=JSON.parse(event.body);if(part.index===0)block=part.block;
+       }
+    }
+    if(state.reconnected&&state.blocks===2&&block!=null&&state.resumedAt==null)state.resumedAt=block;
+    if(state.breakCopy&&block!=null){
         if(++state.blocks===2){
             state.breakCopy=false;state.ignoreBlocks=true;
             room.drop();
@@ -72,12 +82,28 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
     if(event.ev!=='data'||event.body.length<300)log('socket',name,event.ev,event.body?JSON.parse(event.body).kind:'');
     room.network(event);
  });
- const request=(command:string,payload:any={}):Promise<any>=>new Promise((ok,no)=>{
+ const request=(command:string,payload:any={}):Promise<any>=>new Promise<any>((ok,no)=>{
    const requestId=++n;
    waits.set(requestId,{ok,no,timeout:setTimeout(()=>no(Error('No response '+command)),120000)});
    room.input({kind:'game',msg:{command,payload,requestId}});
+ }).then(body=>{
+   const status=body?.status??body;
+   if(state.room?.mode==='join'&&(command==='session.boot'||status?.coop)){
+     assert.ok(status?.coop,command+' missing coop status');
+     assert.ok(Number.isSafeInteger(status.day));
+     assert.ok(typeof status.coop.syncTick==='string'&&status.coop.syncTick.length>0,command+' missing syncTick');
+     if(!state.holdDay)room.input({kind:'day-ready',day:status.day,tick:status.coop.syncTick});
+   }
+   return body;
  });
  const c={name,room,state,request,profile,
+ readDay:async(day:number)=>{
+   const status=await request('clock.pulse',{dtSeconds:0});
+   assert.equal(status.day,day,name+' clock');
+   // A reply on this guest's ordered connection ensures its ACK reached the host.
+   await request('coop.info');
+   return status;
+ },
  repeat:()=>{assert.equal(state.sent?.cmd,'send');child.stdin.write(JSON.stringify(state.sent)+'\n')},
  lobby:(action:string,fields:any={})=>room.input({kind:'lobby',action,...fields}),boot:async(playerKey:string,partyId:string)=>{
    const r=await request('session.boot',{playerKey,playerControl:{partyId},seed:424242,viewSubscriptions:subs});
@@ -89,6 +115,8 @@ function client(name:string,profile=require('../web/profile.cts').profile(),mods
  seats.push(c);return c;
 }
 async function run(){
+ if(process.argv.includes('--features'))return require('./features.cts').check({client,until,log,wait});
+ if(process.argv.includes('--transfer'))return require('./transfer.cts').check({client,until,log,wait});
  if(process.argv.includes('--upgrade'))return require('./session.cts').check({client,until,subs,log,wait});
  const bind=mock?{ip:'steam'}:interfaces().find((i:any)=>i.name===adapter);assert.ok(bind);
  const a=client('A');a.room.input({kind:'host',ip:bind.ip,name:'A',allow:[...('BCDEFGH')].map(steamId).join(',')});
@@ -135,8 +163,10 @@ async function run(){
  for(const [index,user] of seats.entries())if(index)await user.boot(...roles[index]);
  a.lobby('chat',{text:'Начали!'});
  await until(()=>seats.every(s=>s.state.chat.length===2),'in-game chat');
+ const interrupt=process.argv.includes('--interrupt-save');
+ if(interrupt)assert.equal((await a.request('clock.setSpeed',{speedIdx:2,manual:true})).speedIdx,2);
  let original=await a.request('coop.info'),personal;
- if(process.argv.includes('--interrupt-save')){
+ if(interrupt){
     c.state.breakCopy=true;c.state.blocks=0;
     personal=await c.request('save.snapshot');
     await until(()=>c.state.reconnected && c.state.room.people?.some((p:any)=>p.id===c.state.room.self && p.party==='KPRF'),'reconnect after interrupted save');
@@ -144,6 +174,7 @@ async function run(){
     assert.equal(c.state.blocks,2);assert.equal(c.state.resumedAt,1);
     // Dropping a client issues exactly one host clock.setSpeed to pause.
     // Verify that pause, then compare the retry with the resumed session.
+    assert.equal((await a.request('clock.pulse',{dtSeconds:0})).speedIdx,0);
     const resumed=await a.request('coop.info');
     assert.deepEqual(resumed,{...original,version:original.version+1});
     original=resumed;
@@ -184,7 +215,11 @@ async function run(){
  assert.equal((await d.request('coop.info')).offers[0].id,one.id);
  const answer=await d.request('coop.answer',{offer:one.id,decision:'accept'});
  assert.ok(answer.result.accepted);log('reconnected, peace accepted');
- for(let i=0;i<2;i++)await a.request('clock.advanceDays',{days:1});
+ for(let i=0;i<2;i++){
+   await Promise.all(seats.slice(1).map(guest=>guest.readDay(i)));
+   const step=await a.request('clock.advanceDays',{days:1});
+   assert.equal(step.advanced,1);assert.equal(step.status.day,i+1);
+ }
  for(const p of seats){
     const s=await p.request('clock.pulse',{dtSeconds:0});
     assert.equal(s.day,2);assert.equal(s.coop.players.length,seats.length);assert.equal(s.coop.offers.length,0);
