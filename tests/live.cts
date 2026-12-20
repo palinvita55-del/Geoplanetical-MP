@@ -129,11 +129,19 @@ async function check(page:any,game:string,mods:any[]=[]){
    await wait(400);
    log('search',await evalUi('return ["#country","#party","#players"].map(k=>{const x=$.querySelector(k);return [x?.value,x?.selectedOptions?.[0]?.textContent,x?.disabled,x?.textContent.slice(0,100)]})'));
    await until('$.querySelector("#party").value==="ER" && !$.querySelector("#ready").disabled','Russian government selected',16);
+   const labels=await evalUi('return [...$.querySelector("#party").options].map(o=>[o.value,o.textContent])');
+   assert.ok(labels.every(([id,name]:string[])=>!name.split(' · ').includes(id)),JSON.stringify(labels));
+   if(await evalUi('return window.__geo.i18n.getLocale()==="ru"')){
+      assert.match(Object.fromEntries(labels).ER,/Согласие за суверенитет/);
+      assert.match(Object.fromEntries(labels).LDPR,/Национальный круг/);
+   }
+   log('game party labels',labels);
    await evalUi('$.querySelector("#ready").click()');
    await until('$.querySelector("#ready").getAttribute("aria-pressed")==="true" && $.querySelector("#launch").disabled','host waiting for guest',20);
    await evalUi('const t=$.querySelector("#chat-text");t.value="Да, готов!";t.dispatchEvent(new Event("input"));t.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}))');
    peer.input({kind:'lobby',action:'ready',value:true,choice:{key:'804',party:'SN'}});
    await until('!$.querySelector("#launch").disabled && $.querySelectorAll("#messages article").length===2','all ready and chat',30);
+   assert.ok(await evalUi('return $.querySelector("#chat-send").offsetWidth>0 && [...$.querySelectorAll("#messages article")].every(a=>a.querySelector(".chat-actions").offsetHeight>0)'));
    assert.equal(chat.at(-1)?.text,'Да, готов!');
    await wait(220);
    await until('$.querySelectorAll("#players img.flag").length===2 && [...$.querySelectorAll("#players img.flag")].every(i=>i.naturalWidth) && !!$.querySelector("#invite-copy")','flags and invite',12);

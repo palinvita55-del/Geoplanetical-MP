@@ -5,7 +5,8 @@ const limit = 320;
 const clean = (text:string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
     .replace(/\s+/g,' ').trim();
 type Choice = {key:string,party:string,observer?:false} | {observer:true,key?:never,party?:never};
-type Entry = {key:string, government:string, parties:string[]};
+type PartyName = {customName?:string, noun?:string, comp?:string, qual?:string};
+type Entry = {key:string, government:string, parties:string[], partyNames?:Record<string,PartyName>};
 
 function createLobby(seats:Map<string,any>, now = Date.now) {
     const catalogue = new Map<string,Entry>();

@@ -82,7 +82,7 @@ function mountCoop(adapters,version,styles,initial){
   };
   const tools={t,i18n,node,btn,line,send:write,announce:note,room:()=>state,shown:()=>shown,tab};
   const selector=createCampaignSelector(()=>state,write,()=>setVisible(false),note,i18n);
-  const chat=createRoomChat(tools);
+  const chat=createRoomChat({...tools,partyLabel:selector.partyLabel});
   const windows=coopWindows({...tools,changeLanguage,el,header,pane,offers:offerPanel,setVisible,layout,chat,version,content});
   const login=coopLogin(tools,adapters,()=>shown&&state.mode==='off'&&!window.__geo?.getSim?.());
   const backup=coopBackups(tools);

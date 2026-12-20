@@ -1,5 +1,5 @@
 // The only display path for player-supplied values uses textContent.
-function createRoomChat({node,btn,line,send,announce,room,shown,tab,t,i18n}) {
+function createRoomChat({node,btn,line,send,announce,room,shown,tab,t,i18n,partyLabel}) {
     const channel=node('select'),replyText=node('small'),pinned=node('div'),muted=new Set();
     channel.id='channel';
     let reply=null;
@@ -33,9 +33,13 @@ function createRoomChat({node,btn,line,send,announce,room,shown,tab,t,i18n}) {
     input.maxLength=320;
     input.autocomplete='off';
     const count=node('small','0 / 320','count');
-    const submit=btn('',post,'');
+    const submit=btn('',post,'main');
     submit.id='chat-send';
     let clock;
+    function updateChannelLabel(label){
+        const {teamKey,partyId,channelLabel}=label.dataset;
+        label.textContent='◆ '+(teamKey&&partyId?t('Партия · ')+partyLabel(teamKey,partyId):i18n.message(channelLabel));
+    }
     function localize(){
         channel.setAttribute('aria-label',t('Получатели'));
         talk.textContent=t('Говорить');
@@ -49,7 +53,7 @@ function createRoomChat({node,btn,line,send,announce,room,shown,tab,t,i18n}) {
         clock=new Intl.DateTimeFormat(i18n.locale,{hour:'2-digit',minute:'2-digit'});
         for(const time of log.querySelectorAll('time'))time.textContent=clock.format(Number(time.dataset.timestamp));
         for(const btn of log.querySelectorAll('.map-link'))btn.textContent=t('На карте');
-        for(const label of log.querySelectorAll('[data-channel-label]'))label.textContent='◆ '+i18n.message(label.dataset.channelLabel);
+        for(const label of log.querySelectorAll('[data-channel-label]'))updateChannelLabel(label);
     }
     function scrollTop(top){
         if(top!==undefined)log.scrollTop=top;
@@ -152,7 +156,11 @@ function createRoomChat({node,btn,line,send,announce,room,shown,tab,t,i18n}) {
             const label=node('small','◆ '+row.channel);
             if(['country','party','watch'].includes(row.scope)){
                 label.dataset.channelLabel=row.channel;
-                label.textContent='◆ '+i18n.message(row.channel);
+                if(row.scope==='party'&&row.teamKey&&row.partyId){
+                    label.dataset.teamKey=row.teamKey;
+                    label.dataset.partyId=row.partyId;
+                }
+                updateChannelLabel(label);
             }
             article.prepend(label);
         }

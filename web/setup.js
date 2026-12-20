@@ -5,10 +5,6 @@ function createCampaignSelector(room, write, close, announce, i18n={locale:'ru',
     const countries = new Map();
     let entries=[];
     const normalize = s => String(s || '').toLocaleLowerCase(i18n.locale).replaceAll('ё','е').trim();
-    const titles = {
-        '643': {ER:'Единая Россия', KPRF:'КПРФ', LDPR:'ЛДПР', SR:'Справедливая Россия'},
-        '804': {SN:'Слуга народа', ES:'Европейская солидарность', BAT:'Батькивщина'}
-    };
     function catalog(items) {
         entries=items;
         const regions = new Intl.DisplayNames([i18n.locale], {type:'region'});
@@ -26,9 +22,27 @@ function createCampaignSelector(room, write, close, announce, i18n={locale:'ru',
             countries.set(row.key, {...row, name, code, terms});
         }
     }
+    // Match the native setup screen using this player's game language.
+    function partyLabel(key, id) {
+        const desc=countries.get(key)?.partyNames?.[id];
+        if(desc?.customName)return desc.customName;
+        const {t:gameText,getLocale}=window.__geo?.i18n||{};
+        if(!desc?.noun || !gameText)return id;
+        const noun=gameText('party.noun.'+desc.noun);
+        let name=noun;
+        if(desc.comp){
+            const comp=gameText('party.comp.'+desc.comp);
+            name=gameText('party.composeComplement',{noun,comp});
+        }else if(desc.qual){
+            const g=gameText('party.gender.'+desc.noun);
+            const qual=gameText('party.qual.'+desc.qual,{g});
+            name=gameText('party.compose',{noun,qual});
+        }
+        if(!name || name.includes('party.'))return id;
+        return name[0].toLocaleUpperCase(getLocale?.())+name.slice(1);
+    }
     function partyName(key, id) {
-        const title=titles[key]?.[id];
-        const label=title?t(title):id;
+        const label=partyLabel(key,id);
         return countries.get(key)?.government === id ? t('Правительство · {0}',label) : label;
     }
     function options(query) {
@@ -102,5 +116,5 @@ function createCampaignSelector(room, write, close, announce, i18n={locale:'ru',
         announce(t('Выберите роль и подтвердите готовность в окне «Мультиплеер».'));
     }, true);
 
-    return {catalog, localize:()=>catalog(entries), options, countries, partyName, begin};
+    return {catalog, localize:()=>catalog(entries), options, countries, partyLabel, partyName, begin};
 }

@@ -41,18 +41,24 @@ test('switch languages in the login form and a live lobby',{skip:!browser},()=>{
         check(find('#connect').textContent==='Sitzung öffnen','German submit');
         check(find('#nick').value==='Готов'&&find('#password').value==='abc','login fields');
         check(find('#adapter').selectedOptions[0].text.includes('Dieser Computer'),'adapter');
-        post({kind:'catalog',items:[{key:'643',government:'ER',parties:['ER']}]});
+        post({kind:'catalog',items:[{key:'643',government:'ER',parties:['ER'],partyNames:{ER:{customName:'Согласие'}}}]});
         post({kind:'room',mode:'host',link:true,self:'0',server:{title:'Готов'},
           board:{rules:{reservations:[]},roles:[],tasks:[],audit:[],rooms:[],pacts:[],votes:[]},
           people:[{id:'0',online:true,name:'Готов',choice:{key:'643',party:'ER'}}]});
-        post({kind:'chat',row:{author:'0',number:1,name:'Готов',text:'Свернуть',time:1000}});
+        post({kind:'chat',row:{author:'0',number:1,name:'Готов',text:'Свернуть',time:1000,
+          channel:'Партия · ER',scope:'party',teamKey:'643',partyId:'ER'}});
+        const sendButton=find('#chat-send'),actions=find('#messages .chat-actions');
+        check(sendButton.offsetHeight>0 && sendButton.disabled,'send visible with an empty draft');
+        check(actions.offsetHeight>0 && actions.querySelector('button').offsetWidth>0,'message actions visible without hover');
         input('#chat-text','Гость');input('#search','RU');
+        check(sendButton.offsetHeight>0 && !sendButton.disabled,'send enabled with a draft');
         post({kind:'progress',value:25,label:'Получение сохранения'});
         for(const [code,country,send] of [['zh','俄罗斯','发送'],['ru','Россия','Отправить'],['en','Russia','Send']]){
           change(code);
           check(find('#country').options[1].text===country+' · 1','country '+code);
           check(find('#search').value==='RU','country search');
           check(find('#chat-send').textContent===send,'send '+code);
+          check(find('#messages [data-channel-label]').textContent.endsWith(' · Согласие'),'party channel '+code);
           check(find('#chat-text').value==='Гость'&&find('#messages p').textContent==='Свернуть','chat');
           check(find('#players strong').textContent.startsWith('Готов'),'player');
         }

@@ -708,13 +708,6 @@ const coopMessages = {
   "Войны · {0}": {"en":"Wars · {0}","de":"Kriege · {0}","zh":"战争 · {0}"},
   "Нет активных войн": {"en":"No active wars","de":"Keine laufenden Kriege","zh":"当前没有战争"},
   // Countries and parties
-  "Единая Россия": {"en":"United Russia","de":"Einiges Russland","zh":"统一俄罗斯党"},
-  "КПРФ": {"en":"CPRF","de":"KPRF","zh":"俄罗斯联邦共产党"},
-  "ЛДПР": {"en":"LDPR","de":"LDPR","zh":"俄罗斯自由民主党"},
-  "Справедливая Россия": {"en":"A Just Russia","de":"Gerechtes Russland","zh":"公正俄罗斯党"},
-  "Слуга народа": {"en":"Servant of the People","de":"Diener des Volkes","zh":"人民公仆党"},
-  "Европейская солидарность": {"en":"European Solidarity","de":"Europäische Solidarität","zh":"欧洲团结党"},
-  "Батькивщина": {"en":"Fatherland","de":"Vaterland","zh":"祖国党"},
   "Правительство · {0}": {"en":"Government · {0}","de":"Regierung · {0}","zh":"政府 · {0}"},
   "Для смены кампании вернитесь в главное меню.": {"en":"Return to the main menu to switch campaigns.","de":"Kehre zum Hauptmenü zurück, um die Kampagne zu wechseln.","zh":"请返回主菜单切换战役。"},
   "Откройте главное меню игры.": {"en":"Open the game's main menu.","de":"Öffne das Hauptmenü des Spiels.","zh":"请打开游戏主菜单。"},

@@ -100,6 +100,8 @@ h3,.eyebrow {color:var(--brass-2);text-transform:uppercase;letter-spacing:.13em;
 #messages time {font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
 #messages p {margin:3px 0 0;color:var(--text);white-space:pre-wrap}
 #chat-text {flex:1}
+#chat-send {flex:none}
+#chat-send:disabled {opacity:.72}
 #chat button {padding:6px 10px}
 #bottom {margin-top:13px;padding-top:10px;border-top:1px solid var(--hairline)}
 #bottom small {flex:1}
@@ -197,8 +199,7 @@ details summary {font-size:12px;color:var(--brass-2);cursor:pointer}
 #tab.compact>span:not(#tab-ping),#tab.compact>i {display:none}
 #tab.fade:not(:hover):not(:focus):not([aria-expanded=true]):not([data-unread]) {opacity:.08;transition:opacity .5s}
 #settings input[maxlength="1"] {width:40px}
-#chat .chat-actions {display:none}
-#messages article:hover .chat-actions,#messages article:focus-within .chat-actions {display:flex}
+#chat .chat-actions {display:flex;justify-content:flex-end;gap:4px;flex-wrap:wrap}
 #chat .chat-actions button {min-height:18px;padding:2px 6px}
 #chat #channel {flex:1}
 #chat small:empty {display:none}

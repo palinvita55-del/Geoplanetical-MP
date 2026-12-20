@@ -80,7 +80,8 @@ function commandDesk({t,i18n,el,node,btn,line,send,announce,room,content,pane,la
             const p=people().find(p=>p.id===role.id),key=p?.key||p?.choice?.key;
             if(!key)continue;
             const set=new Set(role.rights);
-            const card=group(p.name+' · '+(selector.countries.get(key)?.name||key)+(role.leader?t(' · руководитель'):''),node('small',(p.party||p.choice?.party)+(p.panel||role.panel?t(' · Последний запрос · ')+(p.panel||role.panel):'')));
+            const party=selector.partyName(key,p.party||p.choice?.party);
+            const card=group(p.name+' · '+(selector.countries.get(key)?.name||key)+(role.leader?t(' · руководитель'):''),node('small',party+(p.panel||role.panel?t(' · Последний запрос · ')+(p.panel||role.panel):'')));
             if(admin){
                 const checks=node('div','','gc-checks');
                 for(const [k,title]of Object.entries(labels))checks.append(toggle(t(title),set.has(k),v=>v?set.add(k):set.delete(k)));

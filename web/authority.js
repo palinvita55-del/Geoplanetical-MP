@@ -341,7 +341,8 @@ function gcCountriesAtStart() {
     polity.constitution = PAo(key, preset);
     kAo({pol:polity});
     const parties = polity.parties.map(p => String(p.id));
-    if (parties.length) entries.push({key,pop:V7n(key).pop,gdp:V7n(key).gdp, government:polity.rulingPartyId, parties});
+    const partyNames = Object.fromEntries(polity.parties.map(p => [p.id, p.nameDesc]));
+    if (parties.length) entries.push({key,pop:V7n(key).pop,gdp:V7n(key).gdp, government:polity.rulingPartyId, parties, partyNames});
   }
   return entries;
 }
