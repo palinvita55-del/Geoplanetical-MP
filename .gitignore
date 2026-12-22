@@ -1,25 +1,54 @@
+# Builds and release packages
 /target/
 /build/
 /dist/
 /artifacts/
+/versions/
+node_modules/
 *.exe
 *.dll
 *.pdb
 *.zip
-*.log
-*.err
+SHA256SUMS.txt
+
+# Player profiles, session tickets and campaign data
+network-v*.json
+network-v*.json.*
+checkpoints-v*/
+mods.json
 *.gsav
 *.sav
-*.tmp
-.env
-.env.*
-node_modules/
-network-v5.json
-mods.json
-SHA256SUMS.txt
-/versions/
 *.gcpack
-*.jsonl
-*.part
 server.json
 relay.json
+updates.json
+language.txt
+auto-check
+active.json.switch
+
+# Local diagnostics, backups and incomplete writes
+*.log
+*.err
+*.jsonl
+diagnostics.jsonl.old
+*.dmp
+*.bak
+*.tmp
+*.part
+
+# Local credentials and signing keys
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and OS files
+.vs/
+.idea/
+.vscode/settings.json
+*.suo
+*.user
+Thumbs.db
+.DS_Store

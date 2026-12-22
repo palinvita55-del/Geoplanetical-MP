@@ -1,6 +1,6 @@
 // HTTPS only. The renderer never supplies URLs, credentials or archive paths.
 const fs=require('node:fs/promises'),path=require('node:path');
-const child=require('node:child_process'),crypto=require('node:crypto');
+const crypto=require('node:crypto');
 const repo='palinvita55-del/Geoplanetical-MP',repoId=1502410204;
 const api='https://api.github.com/repos/'+repo;
 const maxZip=200*1024*1024,maxJson=8*1024*1024;
@@ -47,43 +47,19 @@ function selectRelease(releases:any[],channel:Channel):Asset|null{
 }
 
 class ReleaseError extends Error {}
-class Denied extends Error {}
 
-// Neither helper can open a sign-in prompt. Ignore its stderr, never pass
-// secrets via arguments and keep the result local to one operation.
-function credential(git:boolean):Promise<string>{
-    const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never',GH_PROMPT_DISABLED:'1'};
-    const args=git?['-c','credential.interactive=false','credential','fill']:['auth','token','--hostname','github.com'];
-    return new Promise(resolve=>{
-        const proc=child.execFile(git?'git.exe':'gh.exe',args,{
-            cwd:process.env.SystemRoot||process.cwd(),env,windowsHide:true,
-            timeout:12000,maxBuffer:16384,encoding:'utf8'
-        },(error:any,output:string)=>{
-            if(error)return resolve('');
-            const token=git?/^password=([^\r\n]+)$/m.exec(output)?.[1]:output.trim();
-            resolve(token&&/^[!-~]{1,8192}$/.test(token)?token:'');
-        });
-        proc.stdin?.on('error',()=>{});
-        proc.stdin?.end(git?'protocol=https\nhost=github.com\npath='+repo+'.git\n\n':'');
-    });
-}
-
-async function request(url:string,token:string,asset:boolean,signal:AbortSignal){
-    const headers:any={'User-Agent':'Geoplanetical-Coop','Accept-Encoding':'identity',
+// Public releases never need the player's Git or GitHub credentials.
+async function request(url:string,asset:boolean,signal:AbortSignal){
+    const headers={'User-Agent':'Geoplanetical-Coop','Accept-Encoding':'identity',
         Accept:asset?'application/octet-stream':'application/vnd.github+json'};
-    if(token){
-        if(!url.startsWith(api+'/')&&url!==api)throw new ReleaseError('Неизвестный адрес GitHub.');
-        headers.Authorization='Bearer '+token;
-    }
-    const response=await fetch(url,{headers,signal,redirect:'manual'});
+    const response=await fetch(url,{headers,signal,redirect:'manual',credentials:'omit'});
     if(response.status===200&&response.body)return response;
     await response.body?.cancel();
-    if(token&&[401,403,404].includes(response.status))throw new Denied();
     if(asset&&[301,302,303,307,308].includes(response.status))return response;
     throw new ReleaseError('Ошибка GitHub · HTTP '+response.status+'. Повторите проверку позже.');
 }
-async function json(suffix:string,token:string,signal:AbortSignal){
-    const res=await request(api+suffix,token,false,signal);
+async function json(suffix:string,signal:AbortSignal){
+    const res=await request(api+suffix,false,signal);
     let count=0;const chunks=[];
     for await(const bytes of res.body!){
         count+=bytes.length;
@@ -92,33 +68,27 @@ async function json(suffix:string,token:string,signal:AbortSignal){
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-async function authorized<T>(operation:(token:string,signal:AbortSignal)=>Promise<T>):Promise<T>{
+async function withRepository<T>(operation:(signal:AbortSignal)=>Promise<T>):Promise<T>{
     if(process.env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw new ReleaseError('Для обновления включите проверку сертификатов HTTPS.');
-    for(const git of [false,true]){
-        try{
-            const token=await credential(git);
-            if(!token)continue;
-            const signal=AbortSignal.timeout(30000);
-            const info=await json('',token,signal);
-            if(info?.private!==true||info.id!==repoId||info.full_name!==repo){
-                throw new ReleaseError('Остановлено обновление из неподтверждённого репозитория.');
-            }
-            return await operation(token,signal);
-        }catch(e:any){
-            if(e instanceof Denied)continue;
-            if(e instanceof ReleaseError)throw e;
-            if(e?.name==='TimeoutError'||e?.name==='AbortError')throw new ReleaseError('Время ожидания GitHub истекло.');
-            // Never propagate a helper message, authorization header or signed download URL.
-            throw new ReleaseError('Не удалось получить обновление с GitHub. Проверьте соединение и повторите попытку.');
+    try{
+        const signal=AbortSignal.timeout(30000);
+        const info=await json('',signal);
+        if(info?.private!==false||info.id!==repoId||info.full_name!==repo){
+            throw new ReleaseError('Остановлено обновление из неподтверждённого репозитория.');
         }
+        return await operation(signal);
+    }catch(e:any){
+        if(e instanceof ReleaseError)throw e;
+        if(e?.name==='TimeoutError'||e?.name==='AbortError')throw new ReleaseError('Время ожидания GitHub истекло.');
+        // Keep signed download URLs and raw network errors out of the game.
+        throw new ReleaseError('Не удалось получить обновление с GitHub. Проверьте соединение и повторите попытку.');
     }
-    throw new ReleaseError('Нет доступа к приватному репозиторию. Войдите в GitHub через Git или GitHub CLI и проверьте права доступа.');
 }
 async function latest(channel:Channel):Promise<Asset|null>{
-    return authorized(async(token,signal)=>{
+    return withRepository(async signal=>{
         let best:Asset|null=null;
         for(let page=1;page<=10;page++){
-            const data=await json('/releases?per_page=100&page='+page,token,signal);
+            const data=await json('/releases?per_page=100&page='+page,signal);
             if(!Array.isArray(data))throw new ReleaseError('Неверный список выпусков GitHub.');
             const candidate=selectRelease(data,channel);
             if(candidate&&(!best||newer(candidate.tag,best.tag)))best=candidate;
@@ -127,16 +97,15 @@ async function latest(channel:Channel):Promise<Asset|null>{
         throw new ReleaseError('Список выпусков GitHub слишком большой.');
     });
 }
-async function archive(item:Asset,token:string){
+async function archive(item:Asset){
     const signal=AbortSignal.timeout(180000);
-    let response=await request(api+'/releases/assets/'+item.id,token,true,signal);
+    let response=await request(api+'/releases/assets/'+item.id,true,signal);
     for(let i=0;response.status!==200;i++){
         const next=new URL(response.headers.get('location')||'');
         if(i>=3||next.protocol!=='https:'||next.port||next.username||next.password||!assetHosts.has(next.hostname)){
             throw new ReleaseError('Недопустимый адрес загрузки архива GitHub.');
         }
-        // A private release uses a signed CDN link. Never forward the API credential.
-        response=await request(next.href,'',true,signal);
+        response=await request(next.href,true,signal);
     }
     const length=response.headers.get('content-length');
     if(length!==null&&Number(length)!==item.size){
@@ -149,13 +118,13 @@ async function download(item:Asset,destination:string,onProgress:(percent:number
     if(!validAsset(item)||!path.isAbsolute(destination))throw new ReleaseError('Неверные параметры обновления.');
     // Pin the exact release selected in the launcher, even if a newer one appeared.
     const expected={...item};
-    await authorized(async(token,signal)=>{
-        const release=await json('/releases/tags/'+expected.tag,token,signal);
+    await withRepository(async signal=>{
+        const release=await json('/releases/tags/'+expected.tag,signal);
         const remote=selectRelease([release],'preview');
         if(!remote||remote.id!==expected.id||remote.tag!==expected.tag||remote.size!==expected.size||remote.digest!==expected.digest){
             throw new ReleaseError('Состав выпуска изменился. Проверьте обновления заново.');
         }
-        const body=await archive(expected,token);
+        const body=await archive(expected);
         let file,identity,complete=false;
         try{
             file=await fs.open(destination,'wx',0o600);

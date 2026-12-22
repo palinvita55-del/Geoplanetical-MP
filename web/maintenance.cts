@@ -1,6 +1,6 @@
 const {log:localLog,language}=require('./language.cts');
 // Release maintenance stays outside the Steam installation. Only a fixed
-// private repository is consulted. LAN use never requires GitHub access.
+// public repository is consulted. LAN use never requires GitHub access.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),os=require('node:os');
 const {execFile,spawnSync}=require('node:child_process');
 const extract=require('node:util').promisify(execFile);

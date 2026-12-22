@@ -13,8 +13,8 @@ function controller(io:any){
     function failed(err:any){
         // Never expose process output, paths, credentials or signed URLs to the game.
         const text=typeof err?.message==='string'?err.message:'';
-        const safe=/^[А-ЯЁа-яё][А-Яа-яЁё ,.…·0-9-]*$/.test(text.replace(/\b(?:GitHub|Git|CLI|HTTP|HTTPS|SHA-256)\b/g,''))&&!/парол|секрет|токен|ключ/i.test(text);
-        status('error',safe?text.slice(0,200):'Не удалось обновить мод. Проверьте сеть и доступ к приватному GitHub.');
+        const safe=/^[А-ЯЁа-яё][А-Яа-яЁё ,.…·0-9-]*$/.test(text.replace(/\b(?:GitHub|HTTP|HTTPS|SHA-256)\b/g,''))&&!/парол|секрет|токен|ключ/i.test(text);
+        status('error',safe?text.slice(0,200):'Не удалось обновить мод. Проверьте соединение с GitHub и повторите попытку.');
     }
     async function check(){
         const id=++serial;

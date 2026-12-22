@@ -161,7 +161,7 @@ test('check, download and activation failures keep secrets private and allow a r
     io.latest=latest;
     updater.input(check);
     await tick();
-    io.stage=async()=>{throw Error('Сбой ghp_0123456789abcdefghijklmnopqrstuvwxyz')};
+    io.stage=async()=>{throw Error('Сбой example-token-for-tests')};
     updater.input(install());
     await updater.settled();
     assert.equal(last().phase,'error');
@@ -172,7 +172,7 @@ test('check, download and activation failures keep secrets private and allow a r
     updater.input(install());
     await updater.settled();
     assert.equal(last().phase,'error');
-    assert.doesNotMatch(JSON.stringify(sent),/sign-secret|example\.invalid|ghp_|private-user/);
+    assert.doesNotMatch(JSON.stringify(sent),/sign-secret|example\.invalid|example-token-for-tests|private-user/);
     io.activate=activate;
     updater.input(install());
     await updater.settled();

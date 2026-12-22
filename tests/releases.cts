@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),child=require('node:child_process');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const {validTag,newer,selectRelease,latest,download}=require('../web/releases.cts');
 const slug='palinvita55-del/Geoplanetical-MP',api='https://api.github.com/repos/'+slug;
-const repo={id:1502410204,private:true,full_name:slug};
+const repo={id:1502410204,private:false,full_name:slug};
 const bytes=Buffer.from('local archive fixture');
 const digest='sha256:'+crypto.hash('sha256',bytes);
 const stable=release('v0.5.1'),preview=release('v1.0.0-rc.4');
@@ -43,29 +43,20 @@ test('channels and complete release assets only',()=>{
     assert.equal(selectRelease([{...preview,assets:[asset,asset]}],'preview'),null);
 });
 
-// Each test replaces both external helpers and the entire HTTP transport.
-// No live account, Git client or network access required.
-function mockApi(t:any,handler:(url:string,options:any)=>Response,githubCli=true){
-    const helpers:string[]=[],calls:any[]=[];
-    t.mock.method(child,'execFile',(cmd:string,args:string[],options:any,done:Function)=>{
-        helpers.push(cmd);
-        assert.equal(options.env.GIT_TERMINAL_PROMPT,'0');
-        assert.equal(options.env.GCM_INTERACTIVE,'Never');
-        assert.ok(options.windowsHide&&options.timeout>0);
-        const git=cmd==='git.exe';
-        if(!git)assert.deepEqual(args,['auth','token','--hostname','github.com']);
-        return {stdin:{on(){},end(input:string){
-            if(git)assert.equal(input,'protocol=https\nhost=github.com\npath='+slug+'.git\n\n');
-            done(git||githubCli?null:Error('fixture'),git?'username=fixture\r\npassword=fixture-git\r\n':'fixture-cli\n');
-        }}};
-    });
+// Fail the test if a public update ever tries to invoke Git or GitHub CLI.
+function mockApi(t:any,handler:(url:string,options:any)=>Response){
+    const calls:any[]=[];
+    const helper=t.mock.method(child,'execFile',()=>assert.fail('Unexpected credential lookup'));
+    t.after(()=>assert.equal(helper.mock.callCount(),0));
     t.mock.method(globalThis,'fetch',async(url:string,options:any)=>{
         calls.push({url,options});
         assert.equal(options.redirect,'manual');
+        assert.equal(options.credentials,'omit');
+        assert.equal(new Headers(options.headers).has('authorization'),false);
         assert.ok(options.signal instanceof AbortSignal);
         return handler(url,options);
     });
-    return {helpers,calls};
+    return {calls};
 }
 async function destination(t:any){
     const dir=await fs.mkdtemp(path.join(os.tmpdir(),'coop-release-test-'));
@@ -77,30 +68,37 @@ function serve(url:string){
     if(url===api+'/releases/tags/'+item.tag)return Response.json(preview);
     return null;
 }
-test('fallback to Git and correct pagination for previews',async(t:any)=>{
-    const {calls,helpers}=mockApi(t,(url)=>{
+test('public previews paginate without credentials',async(t:any)=>{
+    const {calls}=mockApi(t,(url)=>{
         if(url===api)return Response.json(repo);
         if(url===api+'/releases?per_page=100&page=1')return Response.json(Array(100).fill(stable));
         assert.equal(url,api+'/releases?per_page=100&page=2');
         return Response.json([preview]);
-    },false);
+    });
     assert.deepEqual(await latest('preview'),item);
-    assert.deepEqual(helpers,['gh.exe','git.exe']);
     assert.equal(calls.length,3);
-    for(const {options} of calls)assert.equal(options.headers.Authorization,'Bearer fixture-git');
 });
-test('private repository identity must match, even with credentials',async(t:any)=>{
+test('only the expected public repository is accepted',async(t:any)=>{
     let response:any;
     const {calls}=mockApi(t,()=>Response.json(response));
-    for(response of [{...repo,private:false},{...repo,id:4},{...repo,full_name:'wrong'}]){
+    const invalid=[{...repo,private:true},{...repo,private:undefined},{...repo,id:4},{...repo,full_name:'wrong'}];
+    for(response of invalid){
         await assert.rejects(latest('stable'),/неподтверждённого/);
     }
-    assert.equal(calls.length,3);
+    assert.equal(calls.length,invalid.length);
+});
+test('failed public requests do not retry with credentials',async(t:any)=>{
+    let status:number;
+    const {calls}=mockApi(t,()=>new Response('private response',{status}));
+    for(status of [401,403,404,429]){
+        await assert.rejects(latest('stable'),new RegExp('HTTP '+status));
+    }
+    assert.equal(calls.length,4);
 });
 test('download verifies bytes and never sends credentials to signed storage',async(t:any)=>{
     const file=await destination(t),progress:number[]=[];
     const link='https://release-assets.githubusercontent.com/asset?signature=fixture';
-    const {calls,helpers}=mockApi(t,(url)=>{
+    const {calls}=mockApi(t,(url)=>{
         if(url===api+'/releases/assets/'+item.id)return Response.redirect(link);
         if(url===link)return new Response(new ReadableStream({start(c){
             c.enqueue(bytes.slice(0,4));c.enqueue(bytes.slice(4));c.close();
@@ -108,10 +106,8 @@ test('download verifies bytes and never sends credentials to signed storage',asy
         return serve(url)!;
     });
     await download(item,file,(p:number)=>progress.push(p));
-    assert.deepEqual(helpers,['gh.exe']);
     assert.equal(calls.length,4);
-    for(const c of calls.slice(0,3))assert.equal(c.options.headers.Authorization,'Bearer fixture-cli');
-    assert.equal(calls.at(-1).options.headers.Authorization,undefined);
+    assert.equal(calls.at(-1).url,link);
     assert.deepEqual(await fs.readFile(file),bytes);
     assert.deepEqual(progress,[0,Math.floor(4*100/bytes.length),99,100]);
 });
@@ -142,6 +138,6 @@ test('corrupt, oversized and truncated downloads leave no files and preserve exi
     assert.deepEqual(await fs.readFile(file),existing);
 });
 test('raw network errors and response data are never shown to the user',async(t:any)=>{
-    mockApi(t,()=>{throw Error('fixture-cli signed URL')});
-    await assert.rejects(latest('stable'),(e:any)=>!e.message.includes('fixture-cli')&&e.message.includes('GitHub'));
+    mockApi(t,()=>{throw Error('signed URL details')});
+    await assert.rejects(latest('stable'),(e:any)=>!e.message.includes('signed URL')&&e.message.includes('GitHub'));
 });
