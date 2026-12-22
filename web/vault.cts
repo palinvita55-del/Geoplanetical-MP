@@ -6,7 +6,7 @@ const background=require('./archive.cts');
 const {isMarkedAsUntransferable}=require('node:worker_threads');
 const ids=['core','countries','construction','cgetrade','people','finance','transport','statistics'];
 // Keep native versions intact. The game validates the old schema when booting.
-const saveVersions=new Set(['1.2.7','1.2.8']);
+const saveVersions=new Set(['1.2.7','1.2.8','1.2.9']);
 const digest=(x:any)=>crypto.hash('sha256',x);
 const valid=(s:any)=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
 const requireValid=(v:any)=>{if(!v)throw Error('Повреждена контрольная точка. Загрузка отменена.')};

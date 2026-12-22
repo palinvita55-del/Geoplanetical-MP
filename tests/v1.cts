@@ -205,16 +205,28 @@ test('upgrading a campaign retains its old checkpoints and original bytes for ro
     assert.equal(after.importFile(before.archive(old)),old);
     const oldManifest=before.read(old);
     assert.equal(after.receive(oldManifest).next().done,old);
-    for(let day=4;day<=12;day++)after.capture(snapshot('1.2.8',day),[],'auto',{},[]);
-    assert.equal(after.list().length,7);
+    const versions=['1.2.8','1.2.9'];
+    for(const [index,version] of versions.entries()){
+        for(let day=4;day<=12;day++){
+            const id=after.capture(snapshot(version,day+index*9),[],'auto',{},[]);
+            assert.equal(after.load(id).meta.saveVersion,version);
+        }
+    }
+    const rows=after.list();
+    for(const version of versions){
+        const kept=rows.filter((row:any)=>after.read(row.id).meta.saveVersion===version);
+        assert.equal(kept.length,6);
+        for(const row of kept)assert.equal(after.load(row.id).meta.saveVersion,version);
+    }
+    assert.equal(rows.length,13);
     assert.deepEqual(after.read(old),oldManifest);
     const restored=after.load(old);
     assert.equal(restored.formatVersion,3);
     assert.equal(restored.meta.saveVersion,'1.2.7');
     assert.equal(Buffer.from(restored.parts[0].bytes).toString(),'1.2.7/3');
-    assert.throws(()=>after.capture(snapshot('1.2.9',13),[],'auto',{},[]));
+    assert.throws(()=>after.capture(snapshot('1.2.10',22),[],'auto',{},[]));
     assert.throws(()=>after.receive({...oldManifest,meta:{...oldManifest.meta,saveVersion:'1.2'}}));
-    assert.equal(after.list().length,7);
+    assert.deepEqual(after.list(),rows);
 });
 
 test('a live preview grants no access, and a changed audience blocks pending coordinates',()=>{

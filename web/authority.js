@@ -1,4 +1,4 @@
-// Executed inside the 1.2.8 worker closure. No filesystem, transport or client code here.
+// Executed inside the 1.2.9 worker closure. No filesystem, transport or client code here.
 // A chair is bound to the authenticated connection. The country is not a connection id.
 const coopSessions = new WeakMap();
 const coopMirrored = new WeakSet();
@@ -6,8 +6,8 @@ function coopCountries(world,local) {
   const room=coopSessions.get(world);
   if(!room)return [local];
   const actors=new Set([...room.players.values()].filter(x=>!x.observer).map(x=>x.key));
-  actors.delete(OWe(world));
-  return [local,...[...actors].sort().map(key=>({id:'coop/'+key,actorRef:{actorType:Ql.COUNTRY,actorId:key}}))];
+  actors.delete(kje(world));
+  return [local,...[...actors].sort().map(key=>({id:'coop/'+key,actorRef:{actorType:xl.COUNTRY,actorId:key}}))];
 }
 function coopCountry(world,id) {
   if(typeof id!=='string'||!id.startsWith('coop/'))return null;
@@ -32,13 +32,13 @@ function coopGovernment(world,country,recipient=false) {
 function coopDayActors(world,actors) {
   const room=coopSessions.get(world);
   if(!room || room.players.size<2)return actors;
-  const refs=new Map(actors.map(ref=>[hN(ref),ref]));
+  const refs=new Map(actors.map(ref=>[LF(ref),ref]));
   const add=(actorType,actorId)=>refs.set(actorType+':'+actorId,{actorType,actorId});
   for(const seat of room.players.values()){
     if(seat.observer || seat.id==='0')continue;
-    const c=world.countries.get(seat.key),party=c&&ZR(c,seat.party);
+    const c=world.countries.get(seat.key),party=c&&Q_(c,seat.party);
     if(!party)continue;
-    const rights=hpe(c,party,lae(c,party));
+    const rights=XQe(c,party,bne(c,party));
     if(rights.controlsExecutive)add('country',seat.key);
     add('political_party',seat.key+':'+party.id);
     for(const id of rights.heldOfficeIds)add('political_office',seat.key+':'+id);
@@ -59,7 +59,7 @@ function coopWarSlot(world,opponent){
   if(!coopWarBusy(world,opponent))return opponent;
   const room=coopSessions.get(world),actor=room?.active?.key;
   if(!actor||!room.allWars||room.allWars===world.wars||actor===opponent||
-     actor!==OWe(world)||world.wars?.has(opponent)||coopWarBusy(world,actor))return null;
+     actor!==kje(world)||world.wars?.has(opponent)||coopWarBusy(world,actor))return null;
   const other=room.allWars.get(opponent);
   if(!other||other.sideAKey===actor||other.sideBKey===actor)return null;
   return actor;
@@ -90,7 +90,8 @@ function coopMissionView(war,mission,key){
   return copy;
 }
 function coopScore(world,war){
-  if(Number.isFinite(war._score?.total))return war._score.total;
+  const score=mJ(world,war)?.total;
+  if(Number.isFinite(score))return score;
   // A freshly loaded save has only the canonical side-B country's score
   // until the first daily update rebuilds the per-war breakdown.
   const stored=world.countries.get(coopStoredOpponent(war))?.warScore;
@@ -99,7 +100,7 @@ function coopScore(world,war){
 }
 function coopViewScore(world,country){
   const war=world.wars?.get(country.key);
-  return war&&war.sideAKey===OWe(world)?coopScore(world,war):country.warScore;
+  return war&&war.sideAKey===kje(world)?coopScore(world,war):country.warScore;
 }
 function coopResetScore(world,war,enemy){
   const country=war?world.countries.get(coopStoredOpponent(war)):enemy;
@@ -122,7 +123,7 @@ function coopWarTargets(world){
 // The engine already stores inactive countries' choices in _opecPlayerControl.
 // Swap only these two values. Native ySn also changes sovereign fund orders.
 function coopCartelChoice(world,cartel,key) {
-  if(key===OWe(world) || !coopSessions.has(world))return {
+  if(key===kje(world) || !coopSessions.has(world))return {
     stance:cartel._playerStance,quotaTarget:cartel._playerQuotaTarget
   };
   return world.countries.get(key)?._opecPlayerControl?.[cartel.organizationId]||{};
@@ -176,10 +177,10 @@ function coopInvalidate(room,command) {
 // The native engine stores one operational war under side B. While servicing a
 // viewer use that viewer’s opponents as keys, then merge creations and closures.
 function coopMirror(world,w) {
-  dlA(w);
+  Wmi(w);
   [w.occupied,w.lost]=[w.lost,w.occupied];
   const enemy=world.countries.get(w.sideBKey);
-  w.enemyKey=w.sideBKey;w.enemyName=enemy?kn(world,enemy):w.enemyKey;
+  w.enemyKey=w.sideBKey;w.enemyName=enemy?On(world,enemy):w.enemyKey;
   w.enemyPop0=enemy?.pop||0;
   w.enemyProvTotal0=enemy?.provs?.length||0;
   const goal=w.commandPlans?.[w.sideAKey]?.objectiveProvinceKey;
@@ -200,7 +201,7 @@ function coopMergeWars(world,stored,visible,initial){
       if(war.aggressorKey===war.sideBKey)war._aggressor=war.sideBKey;
       else delete war._aggressor;
       // The first theatre will be built by the daily tick in canonical order.
-      war.field=null;Vva(war);
+      war.field=null;zRa(war);
       delete war._fieldFootprint;delete war._fieldTerritoryRevision;
     }
     const previous=stored.get(war.sideBKey);
@@ -210,8 +211,8 @@ function coopMergeWars(world,stored,visible,initial){
 }
 async function coopAs(host,seat,operation,focus=true){
   const w=host.sim,c=w.countries.get(seat.key),pol=c?.pol;
-  if(!pol||!ZR(c,seat.party))throw Error('Страна или партия больше недоступна.');
-  const saved=fpe(w), party=pol.playerPartyId, subscriptions=host.viewSubscriptions, cache=host.viewCache;
+  if(!pol||!Q_(c,seat.party))throw Error('Страна или партия больше недоступна.');
+  const saved=JQe(w), party=pol.playerPartyId, subscriptions=host.viewSubscriptions, cache=host.viewCache;
   const previous=w.wars??=new Map(), visible=new Map(),initial=new Set(),flipped=[];
   const oldRevision=w._playerControlRevision,oldBlackout=w._playerBlackout;
   const room=coopRoom(w),active=room.active,allWars=room.allWars;
@@ -225,7 +226,7 @@ async function coopAs(host,seat,operation,focus=true){
       w._playerBlackout=(c.energy?.deficitFrac||0)>.03;
     }
     if(saved.playerKey!==seat.key||party!==seat.party){
-      l7a(w,seat.key,{partyId:seat.party});
+      bMa(w,seat.key,{partyId:seat.party});
       w._playerControlRevision=seat.rev;
     }
     if(focus){
@@ -234,7 +235,7 @@ async function coopAs(host,seat,operation,focus=true){
         if(war.sideBKey===seat.key){
           flipped.push([war,war.enemyName,war.enemyKey,war.enemyPop0,war.enemyProvTotal0,war.enemySuing]);
           coopMirror(w,war);
-          war.enemySuing=war.support.e<=VF||fQt(war)==='A';
+          war.enemySuing=war.support.e<=EL||oht(war)==='A';
           coopMirrored.add(war);
         }
         visible.set(war.sideBKey,war);initial.add(war);
@@ -257,13 +258,13 @@ async function coopAs(host,seat,operation,focus=true){
     host.viewSubscriptions=subscriptions;host.viewCache=cache;
     if(saved.playerKey!==seat.key){w._playerProvs=null;w._playerBlackout=oldBlackout}
     if(saved.playerKey!==seat.key||party!==seat.party){
-      pol.playerPartyId=party;gpe(w,saved);
+      pol.playerPartyId=party;ZQe(w,saved);
     }else if(w._playerControlRevision!==oldRevision)seat.rev=w._playerControlRevision;
     if(focus)coopMergeWars(w,previous,visible,initial);
   }
 }
 function coopInfo(w,seat,room){
-  const active=lA(w);
+  const active=Qi(w);
   return {version:room.version,day:w.day,key:seat.key,party:seat.party,role:active.parliamentaryRole,
     signed:(room.signed||[]).filter(r=>r.to===seat.key||r.from===seat.key),observer:!!seat.observer,executive:!seat.observer&&active.controlsExecutive,offers:seat.observer?[]:gcCards(w,seat),players:[...room.players.values()].map(s=>({id:s.id,key:s.key,party:s.party,observer:!!s.observer}))};
 }
@@ -291,9 +292,9 @@ async function gcPersonalSave(h,seat,room) {
   if(day!==w.day)room.version++;
   if(h.requireHealthySession()!==w)throw Error('Кампания уже сменилась.');
   const country=w.countries.get(seat.key);
-  const party=country && ZR(country,seat.party);
+  const party=country && Q_(country,seat.party);
   if(!party)throw Error('Выбранная страна или партия больше недоступна.');
-  const original=fpe(w), previousParty=country.pol.playerPartyId;
+  const original=JQe(w), previousParty=country.pol.playerPartyId;
   const {wars,guestSeats,finance,_playerProvs,_playerBlackout}=w;
   // Retain every native war key and both sides. A one-player game must
   // never wait for another human to accept a pending treaty.
@@ -317,32 +318,32 @@ async function gcPersonalSave(h,seat,room) {
     w._playerProvs=null;
     w._playerBlackout=(country.energy?.deficitFrac||0)>.03;
     country.pol.playerPartyId=seat.party;
-    Qct(w,seat.key,{schema:HY,campaignId:seat.soloId,assumedDay:seat.joinedDay,
-      controlledOfficeIds:lae(country,party,null)});
+    m1t(w,seat.key,{schema:Fj,campaignId:seat.soloId,assumedDay:seat.joinedDay,
+      controlledOfficeIds:bne(country,party,null)});
     const snapshot=await h.saveSnapshot();
     if(snapshot.meta?.playerKey!==seat.key || snapshot.meta?.campaignId!==seat.soloId ||
-       snapshot.meta?.inGameDay!==w.day || lA(w).partyId!==seat.party)
+       snapshot.meta?.inGameDay!==w.day || Qi(w).partyId!==seat.party)
       throw Error('Не удалось подтвердить роль и дату в личной копии.');
     return snapshot;
   } finally {
     restoreCartels?.(false);
     w.finance=finance; w.wars=wars; w.guestSeats=guestSeats; w._playerProvs=_playerProvs;w._playerBlackout=_playerBlackout;
     country.pol.playerPartyId=previousParty;
-    gpe(w,original);
+    ZQe(w,original);
   }
 }
 // Build a small lobby catalogue from installed campaign data. Run only on
 // the host before boot. No campaign or random game state is created here.
 function gcCountriesAtStart() {
   const entries = [];
-  for (const key of Object.keys(Fd.archetypes)) {
-    if (!DBa(key)) continue;
-    const {polity, preset} = MAo({key, pop: V7n(key).pop});
-    polity.constitution = PAo(key, preset);
-    kAo({pol:polity});
+  for (const key of Object.keys(v1.archetypes)) {
+    if (!y5a(key)) continue;
+    const {polity, preset} = cEo({key, pop: UDn(key).pop});
+    polity.constitution = uEo(key, preset);
+    ixo({pol:polity});
     const parties = polity.parties.map(p => String(p.id));
     const partyNames = Object.fromEntries(polity.parties.map(p => [p.id, p.nameDesc]));
-    if (parties.length) entries.push({key,pop:V7n(key).pop,gdp:V7n(key).gdp, government:polity.rulingPartyId, parties, partyNames});
+    if (parties.length) entries.push({key,pop:UDn(key).pop,gdp:UDn(key).gdp, government:polity.rulingPartyId, parties, partyNames});
   }
   return entries;
 }
@@ -353,7 +354,7 @@ function coopWorldView(w,room,last){
   if(w._dayJob || last===room.version)return null;
   const countries=[],index=new Map();
   for(const [key,c] of w.countries){
-    countries.push({key,name:kn(w,c),a2:c.a2||'',gdp:Number(c.gdp)||0,population:0});
+    countries.push({key,name:On(w,c),a2:c.a2||'',gdp:Number(c.gdp)||0,population:0});
     index.set(key,countries.length);
   }
   const provinces=w.world?.provinces||[];
@@ -390,14 +391,14 @@ async function coopRequest(h,request){
     const w=h.sim;
     if(takeover){
       const c=w.countries.get(takeover.key);
-      if(!c||!ZR(c,takeover.party))throw Error('Роль преемника отсутствует в кампании.');
+      if(!c||!Q_(c,takeover.party))throw Error('Роль преемника отсутствует в кампании.');
       coopEnterCartels(w,c,true);
-      l7a(w,takeover.key,{partyId:takeover.party});
+      bMa(w,takeover.key,{partyId:takeover.party});
       c.pol.playerPartyId=takeover.party;
       w._playerProvs=null;
       w._playerBlackout=(c.energy?.deficitFrac||0)>.03;
     }
-    const control=lA(w);
+    const control=Qi(w);
     const seat=coopSeat(id,control.countryKey,control.partyId,p);
     const room={players:new Map([[id,seat]]),version:1,signed:Array.isArray(signed)?signed.slice(0,64):[]};
     coopSessions.set(w,room);
@@ -424,8 +425,8 @@ async function coopRequest(h,request){
     await h.settlePendingDay(w);
     const c=w.countries.get(String(p.playerKey));
     if(!c||c.__playable===false)throw Error('Страна недоступна.');
-    const party=p.playerControl?.partyId||qt(c)||Ra(c);
-    if(!ZR(c,party))throw Error('Партия недоступна.');
+    const party=p.playerControl?.partyId||Ka(c)||Vt(c);
+    if(!Q_(c,party))throw Error('Партия недоступна.');
     if(seat&&(seat.key!==c.key||seat.party!==party))throw Error('Для смены места сначала выйдите из сессии.');
     const previousSeat=seat;
     seat=coopSeat(id,c.key,party,p);
@@ -433,7 +434,7 @@ async function coopRequest(h,request){
     seat.soloId='solo-'+globalThis.crypto.randomUUID().replaceAll('-','');
     const first=!seat.observer&&![...room.players.values()].some(s=>!s.observer&&s.key===seat.key);
     if(first){
-      await coopAs(h,seat,()=>{$7t(w,c);KKo(w,c.key)},false);
+      await coopAs(h,seat,()=>{LIt(w,c);SYo(w,c.key)},false);
       c.pol.playerPartyId=party;
     }
     await h.commitTransportBoundary(w);
@@ -529,7 +530,7 @@ async function coopRequest(h,request){
     if(command!=='domain.call')throw Error('Неизвестная команда.');
     const method = p.methodId;
     const args = p.args ?? [];
-    const descriptor = typeof method === 'string' && svt.descriptor(method);
+    const descriptor = typeof method === 'string' && VCt.descriptor(method);
     if (!GCaccess.permits(descriptor, args)) {
       return {result: {ok: false, reason: 'coop_scope'}, status: coopStatus(h, seat, room, false)};
     }
@@ -543,7 +544,7 @@ async function coopRequest(h,request){
         return {result, status: coopStatus(h, seat, room, true)};
       }
     }
-    const target=method==='declareWarPlan'&&Z3(w,String(args[0]||''))?.primaryDefenseAuthorityKey;
+    const target=method==='declareWarPlan'&&Kh(w,String(args[0]||''))?.primaryDefenseAuthorityKey;
     const competing=target&&!w.wars.has(target)&&room.allWars?.has(target);
     const unavailable=competing&&!coopWarSlot(w,target);
     const answer=await h.domainCall({methodId:method,args});

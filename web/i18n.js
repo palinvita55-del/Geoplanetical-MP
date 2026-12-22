@@ -471,12 +471,12 @@ const coopMessages = {
   "Личная копия · ": {"en":"Personal copy · ","de":"Eigene Kopie · ","zh":"个人副本 · "},
   " МиБ без сетевой упаковки.": {"en":" MiB before network encoding.","de":" MiB vor Netzwerkkomprimierung.","zh":" MiB（网络封装前）。"},
   "Соединение прервано до входа в комнату. Проверьте свободные места и повторите попытку.": {"en":"Disconnected before joining. Check for free slots and retry.","de":"Verbindung vor Beitritt getrennt. Prüfe freie Plätze und versuche es erneut.","zh":"加入前连接中断。请检查是否有空位并重试。"},
-  "Разные версии игры или мультиплеера. Нужна сборка 27533061 и одинаковый мод.": {"en":"Game or multiplayer versions differ. Use build 27533061 and the same mod version.","de":"Spiel- oder Modversionen weichen ab. Ihr braucht Build 27533061 und dieselbe Modversion.","zh":"游戏或模组版本不一致。请使用游戏版本 27533061 和相同的模组版本。"},
+  "Разные версии игры или мультиплеера. Нужна сборка 27575788 и одинаковый мод.": {"en":"Game or multiplayer versions differ. Use build 27575788 and the same mod version.","de":"Spiel- oder Modversionen weichen ab. Ihr braucht Build 27575788 und dieselbe Modversion.","zh":"游戏或模组版本不一致。请使用游戏版本 27575788 和相同的模组版本。"},
   "Сервер завершает сохранение.": {"en":"Server finishing save.","de":"Server schließt Speichern ab.","zh":"服务器正在完成保存。"},
   "Сервер загружает кампанию. Попробуйте через несколько секунд.": {"en":"Server loading campaign. Retry in a few seconds.","de":"Server lädt Kampagne. Versuche es in einigen Sekunden erneut.","zh":"服务器正在载入战役。请稍后重试。"},
   "После старта вход в эту комнату закрыт.": {"en":"This room is closed to new players after the start.","de":"Nach Spielstart ist kein Beitritt möglich.","zh":"游戏开始后不可加入此房间。"},
   "Адрес или порт 41941 уже занят. Закройте другую комнату или смените адаптер.": {"en":"Address or port 41941 in use. Close the other room or switch adapters.","de":"Adresse oder Port 41941 belegt. Schließe den anderen Raum oder wechsle den Adapter.","zh":"地址或端口 41941 已被占用。请关闭其他房间或更换适配器。"},
-  "Проверьте код, пароль и версии игры и мода. Нужна Geoplanetical 1.2.8 и одинаковая версия мода.": {"en":"Check the code, password and versions. Use Geoplanetical 1.2.8 and the same mod version.","de":"Prüfe Code, Passwort und Versionen. Ihr braucht Geoplanetical 1.2.8 und dieselbe Modversion.","zh":"请检查代码、密码和版本。需要 Geoplanetical 1.2.8 和相同的模组版本。"},
+  "Проверьте код, пароль и версии игры и мода. Нужна Geoplanetical 1.2.9 и одинаковая версия мода.": {"en":"Check the code, password and versions. Use Geoplanetical 1.2.9 and the same mod version.","de":"Prüfe Code, Passwort und Versionen. Ihr braucht Geoplanetical 1.2.9 und dieselbe Modversion.","zh":"请检查代码、密码和版本。需要 Geoplanetical 1.2.9 和相同的模组版本。"},
   "роль или война": {"en":"role or war","de":"Rolle oder Krieg","zh":"角色或战争"},
   // Server and compatibility
   "Укажите путь к JSON с настройками.": {"en":"Specify a JSON settings file.","de":"Gib eine JSON-Einstellungsdatei an.","zh":"请指定 JSON 设置文件。"},
@@ -505,7 +505,7 @@ const coopMessages = {
   "Не удалось запустить выделенный сервер.": {"en":"Could not start dedicated server.","de":"Dedizierter Server konnte nicht gestartet werden.","zh":"无法启动专用服务器。"},
   "Настройки не прочитаны. Сохранены предыдущие значения.": {"en":"Could not read settings. Previous values kept.","de":"Einstellungen nicht lesbar. Bisherige Werte beibehalten.","zh":"无法读取设置。已保留原值。"},
   "Не найдена установленная игра в папке после --game.": {"en":"Game not found in the --game folder.","de":"Spiel im mit --game angegebenen Ordner nicht gefunden.","zh":"在 --game 指定的文件夹中未找到游戏。"},
-  "Эта версия мода требует Geoplanetical 1.2.8, сборку 27533061. Проверьте обновления игры и запустите «Обновить.cmd» в папке мода.": {"en":"This mod requires Geoplanetical 1.2.8, build 27533061. Check game updates and run “Обновить.cmd” in the mod folder.","de":"Diese Mod erfordert Geoplanetical 1.2.8, Build 27533061. Prüfe Spielupdates und starte „Обновить.cmd“ im Modordner.","zh":"此模组需要 Geoplanetical 1.2.8，内部版本 27533061。请检查游戏更新并运行模组文件夹中的“Обновить.cmd”。"},
+  "Эта версия мода требует Geoplanetical 1.2.9, сборку 27575788. Проверьте обновления игры и запустите «Обновить.cmd» в папке мода.": {"en":"This mod requires Geoplanetical 1.2.9, build 27575788. Check game updates and run “Обновить.cmd” in the mod folder.","de":"Diese Mod erfordert Geoplanetical 1.2.9, Build 27575788. Prüfe Spielupdates und starte „Обновить.cmd“ im Modordner.","zh":"此模组需要 Geoplanetical 1.2.9，内部版本 27575788。请检查游戏更新并运行模组文件夹中的“Обновить.cmd”。"},
   // Window settings
   "Язык, окна и горячие клавиши": {"en":"Language, windows and shortcuts","de":"Sprache, Fenster und Tastenkürzel","zh":"语言、窗口和快捷键"},
   "Положение и размеры окон сброшены.": {"en":"Window positions and sizes reset.","de":"Fensterpositionen und -größen zurückgesetzt.","zh":"已重置窗口位置和大小。"},

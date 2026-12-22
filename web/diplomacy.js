@@ -4,8 +4,8 @@ const GCdeals = GCagreementFactory({lifetime: 30, retryDelay: 30});
 function gcGoverns(world, actor) {
     const country = world.countries.get(actor.key);
     if (!country) return false;
-    const party = ZR(country, actor.party);
-    return Boolean(party && hpe(country, party, lae(country, party)).controlsExecutive);
+    const party = Q_(country, actor.party);
+    return Boolean(party && XQe(country, party, bne(country, party)).controlsExecutive);
 }
 
 function gcExecutive(world, countryKey, partyId) {
@@ -19,7 +19,7 @@ function gcExecutive(world, countryKey, partyId) {
 function gcHumanWar(world, war) {
     const room = coopSessions.get(world);
     if (!war || !room || room.players.size < 2) return false;
-    const a = qao(war, 'A'), b = qao(war, 'B');
+    const a = Oco(war, 'A'), b = Oco(war, 'B');
     return !!(a && b && a !== b && gcExecutive(world, a) && gcExecutive(world, b));
 }
 
@@ -27,10 +27,10 @@ function gcRemoveAiOffers(world) {
     for (const war of world.wars.values()) {
         if (!gcHumanWar(world, war)) continue;
         // Keep the mod ledger, refusals and no-contact markers.
-        if (war.peaceOffers?.some(item => item?.kind === h3e)) {
-            war.peaceOffers = war.peaceOffers.filter(item => item?.kind !== h3e);
+        if (war.peaceOffers?.some(item => item?.kind === Vye)) {
+            war.peaceOffers = war.peaceOffers.filter(item => item?.kind !== Vye);
         }
-        ba(world, y3e(war));
+        Ia(world, Jye(war));
     }
 }
 
@@ -48,7 +48,7 @@ function gcLastProvince(world, moves) {
     const receiving = new Set(transfers.values());
     for (const seat of room.players.values()) {
         if (seat.observer || receiving.has(seat.key)) continue;
-        const provinces = z4(world, seat.key);
+        const provinces = P5(world, seat.key);
         if (provinces.length && provinces.every(p =>
             transfers.has(p.__provId) && transfers.get(p.__provId) !== seat.key)) return true;
     }
@@ -56,10 +56,10 @@ function gcLastProvince(world, moves) {
 }
 
 function gcCheckTreaty(world, war, author, opponent, demands) {
-    const valid = Zdr(world, war, opponent, demands);
+    const valid = UBr(world, war, opponent, demands);
     if (!valid.ok || valid.demands.some(t => t.type === 'operation_end')) return valid;
-    const terms = Jdr(world, war, author, opponent, valid.demands);
-    const check = BQt(world, war, author, opponent, terms);
+    const terms = LBr(world, war, author, opponent, valid.demands);
+    const check = eht(world, war, author, opponent, terms);
     if (!check.ok) return check;
     const moves = check.terms.filter(t => t.type === 'territorial_transfer').map(t => ({
         to: t.toKey, provIds: t.provinceKeys.map(key => world.world.provByKey.get(key).__provId)
@@ -86,7 +86,7 @@ function gcLedger(world, war, create = false) {
             if (row.state !== 'waiting' || row.until < world.day) continue;
             const target = world.countries.get(row.to);
             if (!target || !Array.isArray(row.demands)) continue;
-            const party = gcExecutive(world, row.to)?.party ?? qt(target);
+            const party = gcExecutive(world, row.to)?.party ?? Ka(target);
             book.current = {
                 id: row.coopId, author: {key: row.from, party: row.fromParty},
                 recipient: {key: row.to, party}, terms: row.demands,
@@ -110,8 +110,8 @@ function gcCards(world, viewer) {
         const land = card.demands.find(item => item.type === 'annex');
         cards.push({
             ...card,
-            sender: kn(world, world.countries.get(card.from)),
-            recipient: kn(world, world.countries.get(card.to)),
+            sender: On(world, world.countries.get(card.from)),
+            recipient: On(world, world.countries.get(card.to)),
             provinces: (land?.provIds ?? []).map(id => world.world.provinces[id]?.__name || String(id))
         });
     }
@@ -133,11 +133,11 @@ function gcProposal(world, author, command, spec) {
     }
     if (spec.id !== 'proposePeace') return GCdeals.fail('use_negotiation');
     const country = world.countries.get(author.key);
-    if (!uu(world) || !gcGoverns(world, author) || !xd(world, spec.authorityRequirement, country) ||
-        !Dri(country, spec.id, args) || !spec.competencyDomains.every(domain => We(country, domain))) {
+    if (!Ku(world) || !gcGoverns(world, author) || !t1(world, spec.authorityRequirement, country) ||
+        !hEA(country, spec.id, args) || !spec.competencyDomains.every(domain => De(country, domain))) {
         return GCdeals.fail('mandate');
     }
-    const match = Zf(world, opponent);
+    const match = Kg(world, opponent);
     if (!match.ok || match.w !== war || match.counterpartyKey !== opponent || match.proposerKey !== author.key) {
         return GCdeals.fail('war_changed');
     }
@@ -163,7 +163,7 @@ function gcReport(world, war, report) {
         const enemy = world.countries.get(enemyKey) || world.graveyard?.get(enemyKey);
         const view = {
             ...report, conflictId: war.id, sideAKey, sideBKey, playerKey, enemyKey,
-            enemyName: (enemy && kn(world, enemy)) || (enemyKey === report.enemyKey && report.enemyName) || enemyKey
+            enemyName: (enemy && On(world, enemy)) || (enemyKey === report.enemyKey && report.enemyName) || enemyKey
         };
         // HD can reverse the result for a defender, but its log always
         // describes the conflict in the current side-A orientation.
@@ -179,7 +179,7 @@ function gcReport(world, war, report) {
             }));
         }
         if (war.campaign && report.campaign) {
-            view.campaign = {...report.campaign, leadsLimitedCampaign: lAe(war, playerKey), doctrine: Rz(war, playerKey)};
+            view.campaign = {...report.campaign, leadsLimitedCampaign: Bse(war, playerKey), doctrine: BJ(war, playerKey)};
         }
         return [playerKey, view];
     });
@@ -188,7 +188,7 @@ function gcReport(world, war, report) {
 
 async function gcDecision(host, actor, request) {
     const world = host.sim;
-    if (!uu(world) || !gcGoverns(world, actor)) return GCdeals.fail('mandate');
+    if (!Ku(world) || !gcGoverns(world, actor)) return GCdeals.fail('mandate');
     for (const war of world.wars.values()) {
         const book = gcLedger(world, war);
         if (!book?.current || book.current.id !== request.offer) continue;
@@ -198,15 +198,15 @@ async function gcDecision(host, actor, request) {
                 if (!signer) return GCdeals.fail('absent');
                 return coopAs(host, signer, () => {
                     const counterpart = destination.key;
-                    const check = Zf(world, counterpart);
+                    const check = Kg(world, counterpart);
                     if (!check.ok || check.w !== war || check.counterpartyKey !== counterpart ||
                         check.proposerKey !== origin.key) return GCdeals.fail('war_changed');
-                    const spec = svt.descriptor('proposePeace'), country = world.countries.get(origin.key);
-                    if (!spec || !xd(world, spec.authorityRequirement, country) ||
-                        !spec.competencyDomains.every(domain => We(country, domain))) return GCdeals.fail('mandate');
+                    const spec = VCt.descriptor('proposePeace'), country = world.countries.get(origin.key);
+                    if (!spec || !t1(world, spec.authorityRequirement, country) ||
+                        !spec.competencyDomains.every(domain => De(country, domain))) return GCdeals.fail('mandate');
                     const valid = gcCheckTreaty(world, war, origin.key, counterpart, terms);
                     if (!valid.ok) return GCdeals.fail(valid.reasonId);
-                    if (!f3o(world, counterpart, valid.demands)) return GCdeals.fail('settlement');
+                    if (!Cbo(world, counterpart, valid.demands)) return GCdeals.fail('settlement');
                     return {ok: true};
                 });
             });
