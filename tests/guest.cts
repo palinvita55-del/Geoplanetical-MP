@@ -2,7 +2,7 @@ const d=require('../web/desktop.cts'),assert=require('node:assert/strict');
 const {spawn}=require('node:child_process'),path=require('node:path'),readline=require('node:readline');
 const {createRoom}=require('../web/room.cts');
 const log=(...s:any[])=>console.error('TEST',...s);
-async function check(page:any,game:string){
+async function check(page:any,game:string,mods:any[]=[]){
  const evalUi=async(s:string)=>(await page.evaluate('(()=>{const $=document.getElementById("geoplanetical-coop").shadowRoot;const btn=text=>[...$.querySelectorAll("button")].find(b=>b.textContent===text); const sim=window.__geo?.getSim(); '+s+'})()')).value;
  const until=async(s:string,label:string,limit=120)=>{
    for(let i=0;i<limit;i++){
@@ -21,7 +21,7 @@ async function check(page:any,game:string){
      const m=packet.msg,fn=pending.get(m.requestId);if(fn){pending.delete(m.requestId);fn(m)}
    }
    if(packet.kind==='note')log('host note',packet.text);
- });
+ },{mods}); // Mirror the same active content on both local seats, as in live.cts.
  let socketId='',disconnected=false;
  readline.createInterface({input:child.stdout}).on('line',(s:string)=>{
    const e=JSON.parse(s);if(e.ev==='open')socketId=e.id;if(e.ev==='close')disconnected=true;

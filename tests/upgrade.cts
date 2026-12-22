@@ -30,6 +30,22 @@ test('unchanged views are omitted, changes and explicit refreshes are transmitte
   assert.ok(sync.check(s,old,7).critical);
 });
 
+test('guest self-test hosts the same active Workshop content as the game',async(t:any)=>{
+  const mods=[{id:'sample-content',status:'active',version:'1',fingerprint:'test'}];
+  const stop=Error('room created');
+  let hostMods:any[]=[];
+  t.mock.method(require('node:child_process'),'spawn',()=>({}));
+  t.mock.method(require('../web/room.cts'),'createRoom',(_game:any,_send:any,_read:any,options:any)=>{
+    hostMods=options?.mods||[];
+    throw stop; // Stop before opening a socket or starting the game.
+  });
+  const guest=require.resolve('./guest.cts');
+  try{
+    await assert.rejects(require(guest).check({},'',mods),(e:any)=>e===stop);
+    assert.equal(dir.signature(hostMods),dir.signature(mods));
+  }finally{delete require.cache[guest]}
+});
+
 test('direct codes, mod signatures and player history',()=>{
   const token='F'.repeat(32);
   for(const address of ['127.0.0.1:41941','steam:76561198000000001']){
