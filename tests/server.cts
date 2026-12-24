@@ -19,7 +19,9 @@ async function server(){
         const exit=await new Promise(ok=>proc.once('close',ok));
         assert.equal(exit,0);assert.ok(ready&&saved);
         const store=vault(path.join(tmp,'Geoplanetical Coop','Server')),rows=store.list();
-        assert.equal(store.load(rows[0].id).parts.length,8);
+        const snapshot=store.load(rows[0].id);
+        assert.equal(snapshot.meta.saveVersion,'1.3.0');
+        assert.equal(snapshot.parts.length,8);
         console.log('PASS dedicated host boot, checkpoint, graceful shutdown');
     }finally{fs.rmSync(tmp,{force:true,recursive:true})}
 }

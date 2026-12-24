@@ -169,7 +169,7 @@ async function run() {
     const left = await offer('0'), right = await offer('1');
     assert.notEqual(left, right);
     const snapshot = await call('0', 'save.snapshot');
-    assert.equal(snapshot.meta.saveVersion,'1.2.9');
+    assert.equal(snapshot.meta.saveVersion,'1.3.0');
     await boot(1, reopen(snapshot));
     await checkWars(true, true);
     const pending = async () => (await call('2', 'coop.info')).offers.map((o:any) => o.id).sort();

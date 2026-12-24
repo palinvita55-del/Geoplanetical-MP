@@ -17,7 +17,7 @@ function make(day:number){
         const data=i===1?z.zstdCompressSync(raw):i===2?z.deflateSync(raw):raw;
         return {id,rawBytes:raw.length,compression,bytes:new Uint8Array(data).buffer};
     });
-    return {meta:{saveVersion:'1.2.9',campaignId:'test',inGameDay:day},artifact:{parts}};
+    return {meta:{saveVersion:'1.3.0',campaignId:'test',inGameDay:day},artifact:{parts}};
 }
 const save=(store:any,day:number)=>store.captureAsync(make(day),[],'test',{},[]);
 

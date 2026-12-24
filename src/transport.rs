@@ -145,7 +145,7 @@ pub fn handshake(s: &mut TcpStream, key: &[u8], host: bool) -> Result<(Cipher, C
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, key);
     let transcript =
-        |tag: u8| [b"Geoplanetical-Coop/1/27575788".as_slice(), &a, &b, &[tag]].concat();
+        |tag: u8| [b"Geoplanetical-Coop/1/27629646".as_slice(), &a, &b, &[tag]].concat();
     let tx = if host { 1 } else { 2 };
     let rx = 3 - tx;
     s.write_all(hmac::sign(&key, &transcript(tx)).as_ref())?;

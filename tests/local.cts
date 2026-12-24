@@ -14,15 +14,17 @@ try{
   assert.equal(mod.id,'geoplanetical-coop');
   const current=fs.readFileSync(marker,'utf8');
   assert.equal(mod.version,require('../mod/mod.json').version);
-  const old=current.replace('"version": "'+mod.version+'"','"version": "1.0.0-rc.10"');
-  assert.notEqual(current,old);
-  fs.writeFileSync(marker,old+' ');
-  assert.throws(()=>install(),/другая версия/);
-  assert.equal(fs.readFileSync(marker,'utf8'),old+' ');
-  fs.writeFileSync(marker,old);
-  assert.equal(install(),true);
-  assert.equal(fs.readFileSync(marker,'utf8'),current);
-  console.log('PASS upgrade stock rc.10 marker and preserve customized files');
+  for(const rc of [10,11]){
+    const old=current.replace('"version": "'+mod.version+'"','"version": "1.0.0-rc.'+rc+'"');
+    assert.notEqual(current,old);
+    fs.writeFileSync(marker,old+' ');
+    assert.throws(()=>install(),/другая версия/);
+    assert.equal(fs.readFileSync(marker,'utf8'),old+' ');
+    fs.writeFileSync(marker,old);
+    assert.equal(install(),true);
+    assert.equal(fs.readFileSync(marker,'utf8'),current);
+    console.log('PASS upgrade stock rc.'+rc+' marker and preserve customized files');
+  }
   const prefs=path.join(dir,'mods.json');
   const user=JSON.stringify({order:['another'],version:1,disabled:[mod.id]});
   fs.writeFileSync(prefs,user);
@@ -40,7 +42,7 @@ try{
   const renderer=path.join(example,'resources','app.asar.unpacked','renderer');
   fs.mkdirSync(renderer,{recursive:true});
   fs.writeFileSync(path.join(renderer,'simulation-worker.bundle.js'),'unknown build');
-  assert.throws(()=>require('../web/sim.cts').check(example),/1\.2\.9.*27575788/);
+  assert.throws(()=>require('../web/sim.cts').check(example),/1\.3\.0.*27629646/);
   console.log('PASS reject unknown simulation before boot');
   process.argv.push('--steam-launch',file);
   assert.equal(locate(),fs.realpathSync(example));

@@ -62,7 +62,7 @@ fn run(labels: &Messages) -> io::Result<i32> {
         return Err(io::Error::other(labels.unpack));
     }
     eprintln!(
-        "Geoplanetical MULTIPLAYER {} • 1.2.9\n{}",
+        "Geoplanetical MULTIPLAYER {} • 1.3.0\n{}",
         env!("CARGO_PKG_VERSION"),
         labels.keep_open
     );

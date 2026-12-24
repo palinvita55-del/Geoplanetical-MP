@@ -66,7 +66,7 @@ test('stale requests cannot leak into a later campaign using the same native id'
     }
 });
 
-// Model the 1.2.9 client queue. Receiving a reply and installing the status
+// Model the 1.3.0 client queue. Receiving a reply and installing the status
 // are separate operations, especially during the initial map load.
 function clockPort(t:any, mode='join') {
     const target=new EventTarget(), events=new Set<()=>void>(), requests:any[]=[], ready:any[]=[];

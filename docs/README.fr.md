@@ -2,13 +2,13 @@
 
 [Русский](../README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · [Deutsch](README.de.md) · **Français** · [Español](README.es.md)
 
-**[Télécharger pour Windows x64](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-win64.zip)** · [Page de la version](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11) · [Télécharger les 9 captures d’écran](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
+**[GitHub Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)** · [Télécharger les 9 captures d’écran](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
 
 Gouvernez un pays avec vos amis, dirigez des États différents ou suivez la campagne sur le globe. Dans un même pays, vous pouvez vous partager la direction du parti au pouvoir ou rejoindre des partis différents et négocier dans des canaux privés.
 
 | Version du mod | Version du jeu | Places | Connexion |
 | --- | --- | --- | --- |
-| **1.0.0-rc.11** · préversion | Geoplanetical **1.2.9** · build Steam 27575788 | 2 à 8, hôte et spectateurs compris | Réseau local, Radmin VPN |
+| **1.0.0-rc.12** · préversion | Geoplanetical **1.3.0** · build Steam 27629646 | 2 à 8, hôte et spectateurs compris | Réseau local, Radmin VPN |
 
 [Installation](#installation) · [Langue](#langue-des-menus-et-de-la-console) · [Mise à jour](#mise-à-jour) · [Première partie](#première-partie) · [Fonctionnalités](#fonctionnalités) · [Sauvegardes](#sauvegardes) · [Dépannage](#dépannage)
 
@@ -18,21 +18,21 @@ Gouvernez un pays avec vos amis, dirigez des États différents ou suivez la cam
 
 *Les captures montrent la version russe de rc.7. Depuis rc.9, le calendrier suit toujours le joueur le plus lent. Le bouton qui permettait de régler ce comportement a disparu.*
 
-## Nouveautés de rc.11
+## Nouveautés de rc.12
 
-- Le lanceur prend en charge la version publique de Geoplanetical 1.2.9 sur Steam (build 27575788). Vérifiez votre installation avec `Проверить игру.cmd`.
-- Le calcul du score de guerre suit les règles de la version 1.2.9 pour les deux camps.
-- L’archive lit les points de contrôle de la version 1.2.9 et conserve séparément les sauvegardes automatiques de chaque version.
-- Au premier lancement, le fichier de description standard du mod rc.10 est mis à jour. Les fichiers personnalisés sont préservés.
+- Le lanceur prend en charge la version publique de Geoplanetical 1.3.0 sur Steam (build 27629646). Vérifiez votre installation avec `Проверить игру.cmd`.
+- Le calcul du score de guerre suit les règles de la version 1.3.0 pour les deux camps.
+- L’archive lit les points de contrôle de la version 1.3.0 et conserve séparément les sauvegardes automatiques de chaque version.
+- Au premier lancement, le fichier de description standard du mod rc.11 est mis à jour. Les fichiers personnalisés sont préservés.
 
-**Passez tous les joueurs et le serveur dédié à rc.11 en même temps.** Pour Geoplanetical 1.2.8, gardez rc.10 et une copie de la campagne.
+**Passez tous les joueurs et le serveur dédié à rc.12 en même temps.** Pour Geoplanetical 1.2.9, gardez rc.11 et une copie de la campagne.
 
-[Journal des modifications](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-Changes.md) · [Résultats des tests réseau](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MP-rc.11-results.md)
+[Tests de compatibilité et de réseau (en russe)](TESTING.md)
 
 ## Installation
 
-1. Installez Geoplanetical **1.2.9** sur chaque PC. Vérifiez que tout le monde utilise le même build du jeu, la même version du mod et les mêmes mods actifs.
-2. Ouvrez [Releases → v1.0.0-rc.11](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11), dépliez **Assets** et téléchargez **`Geoplanetical-Coop-1.0.0-rc.11-win64.zip`**. Cette archive contient le lanceur et son environnement d’exécution. Les archives **Source code** et **source.zip** servent au développement.
+1. Installez Geoplanetical **1.3.0** sur chaque PC. Vérifiez que tout le monde utilise le même build du jeu, la même version du mod et les mêmes mods actifs.
+2. Utilisez l’archive **`Geoplanetical-Coop-1.0.0-rc.12-win64.zip`**. Cette archive contient le lanceur et son environnement d’exécution. Les archives **Source code** et **source.zip** servent au développement.
 3. Fermez le jeu. Extrayez **tout le ZIP** dans un dossier distinct, par exemple `C:\Games\Geoplanetical MULTIPLAYER`. Gardez les dossiers `web`, `mod` et `runtime` à côté de l’EXE.
 4. Exécutez **`Geoplanetical-Coop.exe`**. Dans le menu principal, cliquez sur **Multijoueur**. Laissez le lanceur ouvert jusqu’à la fermeture du jeu.
 
@@ -63,7 +63,7 @@ Si le lanceur ne trouve pas le jeu, ouvrez PowerShell dans le dossier du mod et 
 
 ## Langue des menus et de la console
 
-**Dans rc.11**, ouvrez **Multijoueur → ⚙ → Язык** (langue). Les choix disponibles incluent **Русский**, **English**, **Deutsch** et **简体中文** (chinois simplifié). Vous pouvez aussi suivre automatiquement la langue du jeu ou utiliser la traduction française partielle. Ce guide indique le libellé russe des commandes qui restent à traduire.
+**Dans rc.12**, ouvrez **Multijoueur → ⚙ → Язык** (langue). Les choix disponibles incluent **Русский**, **English**, **Deutsch** et **简体中文** (chinois simplifié). Vous pouvez aussi suivre automatiquement la langue du jeu ou utiliser la traduction française partielle. Ce guide indique le libellé russe des commandes qui restent à traduire.
 
 Chaque participant peut changer la langue instantanément sans quitter le salon. Les noms des joueurs et des serveurs ainsi que les messages restent tels qu’ils ont été saisis. Les nouveaux messages du lanceur suivent le réglage choisi. Les diagnostics du jeu, de Windows et des bibliothèques tierces peuvent conserver leur langue d’origine.
 
@@ -83,7 +83,7 @@ Le lanceur enregistre ce choix dans `%LOCALAPPDATA%\Geoplanetical Coop\language.
 
 Au premier démarrage, le lanceur met à jour le fichier de description du mod dans votre profil. Si un ancien lanceur réclame son `mod.json` lors d’un retour en arrière, fermez le jeu, mettez le fichier actuel de côté et recopiez le fichier d’origine du dossier `mod` de la version précédente dans `%APPDATA%\Geoplanetical\mods\geoplanetical-coop`.
 
-**Les versions à partir de rc.11** peuvent rechercher les versions publiques sans connexion à GitHub ni demande des identifiants Git enregistrés.
+**Les versions à partir de rc.12** peuvent rechercher les versions publiques sans connexion à GitHub ni demande des identifiants Git enregistrés.
 
 1. Depuis le menu principal, ouvrez **Multijoueur → ⚙ → Mises à jour**.
 2. Pour les versions **rc**, choisissez **Stables et préversions**. Le canal **Versions stables** ignore les préversions.
@@ -94,7 +94,7 @@ Au premier démarrage, le lanceur met à jour le fichier de description du mod d
 
 **Vérifier GitHub au démarrage** lance la recherche en arrière-plan. Vous confirmez chaque installation. Désactivez la vérification pour jouer hors ligne. Changer de canal ne rétablit pas une ancienne version.
 
-Lorsque le jeu est fermé, exécutez `Обновить.cmd` dans le dossier de la version compilée depuis rc.11 pour utiliser le canal choisi. Pour les préversions, vous pouvez aussi exécuter `.\Geoplanetical-Coop.exe --update --preview` dans PowerShell.
+Lorsque le jeu est fermé, exécutez `Обновить.cmd` dans le dossier de la version compilée depuis rc.12 pour utiliser le canal choisi. Pour les préversions, vous pouvez aussi exécuter `.\Geoplanetical-Coop.exe --update --preview` dans PowerShell.
 
 Si le lanceur a conservé la version précédente, fermez le jeu et lancez `Откатить.cmd` pour la restaurer. La version du jeu dans Steam reste la même.
 
@@ -258,7 +258,7 @@ Survolez le bouton pour obtenir des précisions. Un globe vert indique une conne
 
 1. Pendant la campagne, choisissez **Multijoueur → Sauvegarder pour moi** ou **Échap → Sauvegarder**. Pour conserver une date précise, appuyez d’abord sur la **barre d’espace**.
 2. Nommez un nouvel emplacement et attendez la confirmation d’écriture. À la fin du transfert, vous disposerez d’un fichier `.gsav` ordinaire sur votre ordinateur.
-3. Quittez la campagne et le salon. Chargez la sauvegarde depuis le menu habituel de Geoplanetical 1.2.9. Vous pouvez jouer en solo sans le mod ni l’hôte. Vous retrouvez votre pays et votre parti à la date de la copie.
+3. Quittez la campagne et le salon. Chargez la sauvegarde depuis le menu habituel de Geoplanetical 1.3.0. Vous pouvez jouer en solo sans le mod ni l’hôte. Vous retrouvez votre pays et votre parti à la date de la copie.
 
 La copie solo évolue indépendamment de la campagne commune. Les traités de paix acceptés sont conservés. Les offres en attente restent dans la partie en réseau. Dans votre copie, la guerre continue et vous pouvez négocier avec l’IA. Le fichier personnel ne contient ni la discussion, ni l’invitation, ni la liste des joueurs. Les spectateurs ne peuvent pas créer de sauvegarde personnelle.
 
@@ -285,7 +285,7 @@ L’hôte peut sauvegarder via le menu habituel. **Multijoueur → Sauvegarder**
 <details>
 <summary>Reprendre une ancienne campagne et rétablir les rôles</summary>
 
-Faites une copie de la campagne avant la mise à jour. L’archive lit les points de contrôle des versions 1.2.7, 1.2.8 et 1.2.9. Le jeu vérifie la compatibilité au chargement. Enregistrez dans un nouvel emplacement et testez-le avant de supprimer l’original.
+Faites une copie de la campagne avant la mise à jour. L’archive lit les points de contrôle des versions 1.2.7, 1.2.8, 1.2.9 et 1.3.0. Le jeu vérifie la compatibilité au chargement. Enregistrez dans un nouvel emplacement et testez-le avant de supprimer l’original.
 
 Pour les sauvegardes de 0.5.0 et 0.5.1, le mod cherche sur le PC de l’hôte la dernière liste de participants correspondant à la campagne et à la date. Les places sont attribuées selon les profils locaux, indépendamment du nom affiché dans la discussion. Vérifiez le rôle proposé et cliquez sur **Prêt**. Vous pouvez le modifier avant d’entrer en jeu. Si la liste est inconnue, choisissez les rôles manuellement. Aucun pays n’est attribué aux spectateurs, même si l’ancienne liste en indiquait un.
 

@@ -2,13 +2,13 @@
 
 [Русский](../README.md) · **English** · [简体中文](README.zh-CN.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md)
 
-**[Download for Windows x64](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-win64.zip)** · [Release page](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11) · [Download all 9 screenshots](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
+**[GitHub Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)** · [Download all 9 screenshots](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
 
 Run a country with friends, lead rival nations or follow the campaign on the globe. Players in the same country can share control of the ruling party or join different parties and negotiate in private channels.
 
 | Mod version | Game version | Room size | Connection |
 | --- | --- | --- | --- |
-| **1.0.0-rc.11** · pre-release | Geoplanetical **1.2.9** · Steam build 27575788 | 2–8 seats including the host and spectators | LAN, Radmin VPN |
+| **1.0.0-rc.12** · pre-release | Geoplanetical **1.3.0** · Steam build 27629646 | 2–8 seats including the host and spectators | LAN, Radmin VPN |
 
 [Installation](#installation) · [Language](#interface-and-console-language) · [Updates](#updates) · [First game](#first-game) · [Features](#features) · [Saves](#saves) · [Troubleshooting](#troubleshooting)
 
@@ -18,21 +18,21 @@ Run a country with friends, lead rival nations or follow the campaign on the glo
 
 *The screenshots show rc.7 in Russian. Since rc.9 the calendar always follows the slowest player. The separate slowdown switch has been removed.*
 
-## What changed in rc.11
+## What changed in rc.12
 
-- The launcher supports the public Steam build of Geoplanetical 1.2.9 (27575788). Run `Проверить игру.cmd` to check your installation.
-- War scores now use the 1.2.9 calculation for both sides of a conflict.
-- The archive accepts 1.2.9 checkpoints and keeps automatic backups separately for each game version.
-- On first launch the standard rc.10 mod descriptor is updated. Custom files are preserved.
+- The launcher supports the public Steam build of Geoplanetical 1.3.0 (27629646). Run `Проверить игру.cmd` to check your installation.
+- War scores now use the 1.3.0 calculation for both sides of a conflict.
+- The archive accepts 1.3.0 checkpoints and keeps automatic backups separately for each game version.
+- On first launch the standard rc.11 mod descriptor is updated. Custom files are preserved.
 
-**Update all players and the dedicated server to rc.11 together.** Keep rc.10 and a separate campaign backup for Geoplanetical 1.2.8.
+**Update all players and the dedicated server to rc.12 together.** Keep rc.11 and a separate campaign backup for Geoplanetical 1.2.9.
 
-[Changelog](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-Changes.md) · [Network test results](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MP-rc.11-results.md)
+[Compatibility and network tests (Russian)](TESTING.md)
 
 ## Installation
 
-1. Install Geoplanetical **1.2.9** on every PC. Check that everyone has the same game build, mod version and set of enabled mods.
-2. Open [Releases → v1.0.0-rc.11](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11), expand **Assets** and download **`Geoplanetical-Coop-1.0.0-rc.11-win64.zip`**. It includes the launcher and runtime. **Source code** and **source.zip** are for developers.
+1. Install Geoplanetical **1.3.0** on every PC. Check that everyone has the same game build, mod version and set of enabled mods.
+2. Use the archive **`Geoplanetical-Coop-1.0.0-rc.12-win64.zip`**. It includes the launcher and runtime. **Source code** and **source.zip** are for developers.
 3. Close the game. Extract the **entire ZIP** into a separate folder such as `C:\Games\Geoplanetical MULTIPLAYER`. Keep `web`, `mod` and `runtime` alongside the EXE.
 4. Run **`Geoplanetical-Coop.exe`**. Select **Multiplayer** in the main menu. Keep the launcher open until you quit the game.
 
@@ -63,7 +63,7 @@ If the launcher cannot find the game, open PowerShell in the mod folder and supp
 
 ## Interface and console language
 
-**In rc.11**, open **Multiplayer → ⚙ → Language**. Choose **Русский**, **English**, **Deutsch** or **简体中文** (Simplified Chinese). You can also follow the game language automatically or use the partial French translation.
+**In rc.12**, open **Multiplayer → ⚙ → Language**. Choose **Русский**, **English**, **Deutsch** or **简体中文** (Simplified Chinese). You can also follow the game language automatically or use the partial French translation.
 
 Each participant can switch the panel instantly without leaving the room. Player names, server names and chat messages stay as entered. New launcher messages use the selected language. Diagnostics from the game, Windows and third-party libraries may keep their original language.
 
@@ -83,7 +83,7 @@ The launcher saves your choice in `%LOCALAPPDATA%\Geoplanetical Coop\language.tx
 
 On first launch, the launcher updates the standard mod descriptor in your profile. If you roll back and the old launcher asks for its `mod.json`, close the game, back up the current file and restore the old version's file from its `mod` folder to `%APPDATA%\Geoplanetical\mods\geoplanetical-coop`.
 
-**rc.11** can check public releases without signing in to GitHub or requesting saved Git credentials.
+**rc.12** can check public releases without signing in to GitHub or requesting saved Git credentials.
 
 1. In the main menu, open **Multiplayer → ⚙ → Updates**.
 2. Select **Stable and preview** for **rc** releases. **Stable** skips pre-releases.
@@ -94,7 +94,7 @@ On first launch, the launcher updates the standard mod descriptor in your profil
 
 **Check GitHub at startup** checks in the background. You confirm each installation. Disable checks for offline play. Changing channels alone does not roll back the mod.
 
-With the game closed, run `Обновить.cmd` in the rc.11 build folder to use the selected channel. For previews, you can also run `.\Geoplanetical-Coop.exe --update --preview` in PowerShell.
+With the game closed, run `Обновить.cmd` in the rc.12 build folder to use the selected channel. For previews, you can also run `.\Geoplanetical-Coop.exe --update --preview` in PowerShell.
 
 If the launcher kept the previous version, close the game and run `Откатить.cmd` to restore it. The Steam game version stays the same.
 
@@ -258,7 +258,7 @@ Hover over the button for details. A green globe means the connection is healthy
 
 1. During a campaign, select **Multiplayer → Save a personal copy** or **Esc → Save**. For a specific date, pause with **Space** first.
 2. Name a new slot and wait for confirmation that the game has written the save. You will have a regular `.gsav` file on your PC.
-3. Leave the campaign and lobby. Load the slot from the regular Geoplanetical 1.2.9 menu. You can play offline without the mod or host, continuing with your own country and party from the date of the copy.
+3. Leave the campaign and lobby. Load the slot from the regular Geoplanetical 1.3.0 menu. You can play offline without the mod or host, continuing with your own country and party from the date of the copy.
 
 Your solo campaign progresses independently. Accepted peace treaties carry over. Pending offers stay in multiplayer. In your copy the war continues and you can negotiate with the AI. Chat, the invite and player list stay out of the personal file. Spectators cannot make personal saves.
 
@@ -285,7 +285,7 @@ The host can save from the regular menu. **Multiplayer → Back up now** creates
 <details>
 <summary>Resume an older campaign and restore roles</summary>
 
-Back up the campaign before updating. The archive reads checkpoints from 1.2.7, 1.2.8 and 1.2.9. The game checks compatibility when loading. Save to a new slot and test it before deleting the original.
+Back up the campaign before updating. The archive reads checkpoints from 1.2.7, 1.2.8, 1.2.9 and 1.3.0. The game checks compatibility when loading. Save to a new slot and test it before deleting the original.
 
 For 0.5.0 and 0.5.1 saves, the mod searches the host's computer for the latest roster matching campaign and date. It matches seats by local profile regardless of chat name. Check any suggested role and select **Ready**. You can change it before joining. Choose roles manually if the roster is unknown. Spectators stay without a country even if the old roster listed one.
 

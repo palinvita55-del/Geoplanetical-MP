@@ -111,10 +111,10 @@ test('reject mixed saves, damaged data and different countries',()=>{
 test('a failed native save restores the host, party, finances and pending negotiations',async()=>{
     const src=fs.readFileSync(path.join(__dirname,'..','web','authority.js'),'utf8');
     const capture=vm.runInNewContext(src+'\ngcPersonalSave',{
-        JQe:(w:any)=>({playerControl:w.playerControl,playerKey:w.playerKey,_playerControlRevision:w._playerControlRevision}),
-        ZQe:(w:any,p:any)=>Object.assign(w,p),
-        Q_:()=>({id:'KPRF'}),bne:()=>[],Fj:'role',
-        m1t:(w:any,key:string,control:any)=>{w.playerControl=control;w.playerKey=key;w._playerControlRevision++}
+        kfe:(w:any)=>({playerControl:w.playerControl,playerKey:w.playerKey,_playerControlRevision:w._playerControlRevision}),
+        Rfe:(w:any,p:any)=>Object.assign(w,p),
+        U_:()=>({id:'KPRF'}),Vne:()=>[],cz:'role',
+        SEt:(w:any,key:string,control:any)=>{w.playerControl=control;w.playerKey=key;w._playerControlRevision++}
     });
     const party={pol:{playerPartyId:'ER'}};
     const state:any={day:9,playerKey:'643',playerControl:{campaignId:'original'},_playerControlRevision:5,

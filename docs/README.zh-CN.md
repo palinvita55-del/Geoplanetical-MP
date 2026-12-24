@@ -2,13 +2,13 @@
 
 [Русский](../README.md) · [English](README.en.md) · **简体中文** · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md)
 
-**[下载 Windows x64 版](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-win64.zip)** · [发布页面](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11) · [下载全部 9 张截图](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
+**[GitHub Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)** · [下载全部 9 张截图](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
 
 和朋友一起治理一个国家，分别领导不同的国家，或在地球仪上旁观整场战役。同一国家的玩家既可以共同执掌执政党，也可以加入不同政党，在各自的私密频道里商议对策。
 
 | 模组版本 | 游戏版本 | 房间人数 | 连接方式 |
 | --- | --- | --- | --- |
-| **1.0.0-rc.11** · 预发布版 | Geoplanetical **1.2.9** · Steam 构建号 27575788 | 2–8 人，含房主和旁观者 | 局域网、Radmin VPN |
+| **1.0.0-rc.12** · 预发布版 | Geoplanetical **1.3.0** · Steam 构建号 27629646 | 2–8 人，含房主和旁观者 | 局域网、Radmin VPN |
 
 [安装](#安装) · [语言](#界面和控制台语言) · [更新](#更新) · [首次联机](#首次联机) · [功能](#功能) · [存档](#存档) · [常见问题](#常见问题)
 
@@ -18,21 +18,21 @@
 
 *截图来自 rc.7 的俄语界面。从 rc.9 起，游戏时间始终与最慢的玩家同步，界面中已移除单独的减速开关。*
 
-## rc.11 更新内容
+## rc.12 更新内容
 
-- 启动器支持 Steam 公开版 Geoplanetical 1.2.9（构建号 27575788）。运行 `Проверить игру.cmd` 可检查游戏版本。
-- 冲突双方的战争分数均按 1.2.9 版规则计算。
-- 存档库支持 1.2.9 检查点，并按游戏版本分别保留自动备份。
-- 首次启动时，启动器会更新 rc.10 的标准模组描述文件，保留用户修改过的文件。
+- 启动器支持 Steam 公开版 Geoplanetical 1.3.0（构建号 27629646）。运行 `Проверить игру.cmd` 可检查游戏版本。
+- 冲突双方的战争分数均按 1.3.0 版规则计算。
+- 存档库支持 1.3.0 检查点，并按游戏版本分别保留自动备份。
+- 首次启动时，启动器会更新 rc.11 的标准模组描述文件，保留用户修改过的文件。
 
-**所有玩家和专用服务器都应同时升级到 rc.11。** 如需继续使用 Geoplanetical 1.2.8，请保留 rc.10 并单独备份战役。
+**所有玩家和专用服务器都应同时升级到 rc.12。** 如需继续使用 Geoplanetical 1.2.9，请保留 rc.11 并单独备份战役。
 
-[更新日志](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-Changes.md) · [网络测试结果](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MP-rc.11-results.md)
+[兼容性与网络测试（俄语）](TESTING.md)
 
 ## 安装
 
-1. 在每台电脑上安装 Geoplanetical **1.2.9**。确认所有人的游戏构建号、模组版本和已启用的模组列表一致。
-2. 打开 [Releases → v1.0.0-rc.11](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11)，展开 **Assets**，下载 **`Geoplanetical-Coop-1.0.0-rc.11-win64.zip`**。压缩包内含启动器和运行环境。**Source code** 和 **source.zip** 供开发者使用。
+1. 在每台电脑上安装 Geoplanetical **1.3.0**。确认所有人的游戏构建号、模组版本和已启用的模组列表一致。
+2. 使用压缩包 **`Geoplanetical-Coop-1.0.0-rc.12-win64.zip`**。压缩包内含启动器和运行环境。**Source code** 和 **source.zip** 供开发者使用。
 3. 关闭游戏。将**整个 ZIP 压缩包**解压到独立文件夹，例如 `C:\Games\Geoplanetical MULTIPLAYER`。让 `web`、`mod` 和 `runtime` 文件夹与 EXE 文件处于同一目录。
 4. 运行 **`Geoplanetical-Coop.exe`**，在主菜单中选择**多人游戏**（俄语界面为 **Мультиплеер**，英语界面为 **Multiplayer**）。退出游戏前请保持启动器窗口打开。
 
@@ -63,7 +63,7 @@
 
 ## 界面和控制台语言
 
-**在 rc.11 中**，打开**多人游戏 → ⚙ → 语言**。可选择 **Русский**、**English**、**Deutsch** 或**简体中文**，也可以自动跟随游戏语言。法语界面目前仅有部分翻译。
+**在 rc.12 中**，打开**多人游戏 → ⚙ → 语言**。可选择 **Русский**、**English**、**Deutsch** 或**简体中文**，也可以自动跟随游戏语言。法语界面目前仅有部分翻译。
 
 每位玩家可以独立切换语言，界面立即生效，无需离开房间。玩家名、服务器名和聊天内容保持原样。启动器的新消息也会使用所选语言。游戏、Windows 和第三方库的诊断信息可能仍使用原语言。
 
@@ -83,7 +83,7 @@
 
 首次启动会更新个人资料中的默认模组描述文件。如果回退时旧启动器要求原版 `mod.json`，请关闭游戏，另存当前文件，再将旧版本 `mod` 文件夹中的原文件恢复到 `%APPDATA%\Geoplanetical\mods\geoplanetical-coop`。
 
-**rc.11**可直接检查公开发布的版本，无需登录 GitHub，也不会请求已保存的 Git 凭据。
+**rc.12**可直接检查公开发布的版本，无需登录 GitHub，也不会请求已保存的 Git 凭据。
 
 1. 在主菜单中打开**多人游戏 → ⚙ → 更新**。
 2. 要接收标有 **rc** 的版本，请选择**稳定版与预览版**。**稳定版**频道会跳过预发布版。
@@ -94,7 +94,7 @@
 
 勾选**启动时检查 GitHub**可启用后台检查。安装前仍需你确认。离线游玩时可关闭检查。切换频道不会自动回退版本。
 
-游戏关闭时，可在 rc.11 构建目录中运行 `Обновить.cmd`，使用当前所选频道。要检查预览版，也可以在 PowerShell 中运行 `.\Geoplanetical-Coop.exe --update --preview`。
+游戏关闭时，可在 rc.12 构建目录中运行 `Обновить.cmd`，使用当前所选频道。要检查预览版，也可以在 PowerShell 中运行 `.\Geoplanetical-Coop.exe --update --preview`。
 
 如果启动器保留了上一版本，请关闭游戏并运行 `Откатить.cmd` 回退。Steam 中的游戏版本保持不变。
 
@@ -258,7 +258,7 @@
 
 1. 战役中选择**多人游戏 → 保存个人副本**或 **Esc → 保存**。若要保存特定日期，请先按**空格键**暂停。
 2. 为新存档位命名并等待游戏确认写入。传输完成后，本机会生成普通的 `.gsav` 存档。
-3. 退出战役和大厅，在 Geoplanetical 1.2.9 的常规菜单中载入该存档。无需模组和房主，你可以从创建副本时的日期继续单机游戏，保留自己的国家和政党。
+3. 退出战役和大厅，在 Geoplanetical 1.3.0 的常规菜单中载入该存档。无需模组和房主，你可以从创建副本时的日期继续单机游戏，保留自己的国家和政党。
 
 个人副本与联机战役各自独立发展。已达成的和约会保留。尚未答复的提议只留在联机战役中，单机副本里的战争会继续，你可以与 AI 谈判。个人文件不包含聊天、邀请和玩家列表。旁观者无法保存个人副本。
 
@@ -285,7 +285,7 @@
 <details>
 <summary>继续旧战役和恢复角色</summary>
 
-更新前请单独备份战役。存档库可读取 1.2.7、1.2.8 和 1.2.9 的检查点。游戏会在加载时检查兼容性。请先保存到新存档位，确认能正常加载后再删除原件。
+更新前请单独备份战役。存档库可读取 1.2.7、1.2.8、1.2.9 和 1.3.0 的检查点。游戏会在加载时检查兼容性。请先保存到新存档位，确认能正常加载后再删除原件。
 
 对于 0.5.0 和 0.5.1 的存档，模组会按战役和日期在房主电脑上查找最新的玩家名单。席位根据本地个人资料恢复，与聊天昵称无关。确认自动填入的角色后点击**准备**。进入前仍可更改角色。若找不到名单，请手动选择。即使旧名单中记录了国家，旁观者也不会被分配国家。
 

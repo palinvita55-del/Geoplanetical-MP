@@ -2,13 +2,13 @@
 
 [Русский](../README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · **Deutsch** · [Français](README.fr.md) · [Español](README.es.md)
 
-**[Für Windows x64 herunterladen](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-win64.zip)** · [Zum Release](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11) · [Alle 9 Screenshots herunterladen](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
+**[GitHub Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)** · [Alle 9 Screenshots herunterladen](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
 
 Regiert gemeinsam ein Land, führt unterschiedliche Staaten oder verfolgt die Kampagne auf dem Globus. Im selben Land könnt ihr euch die Führung der Regierungspartei teilen oder verschiedenen Parteien beitreten und in geschlossenen Kanälen verhandeln.
 
 | Mod-Version | Spielversion | Plätze | Verbindung |
 | --- | --- | --- | --- |
-| **1.0.0-rc.11** · Vorabversion | Geoplanetical **1.2.9** · Steam-Build 27575788 | 2–8 einschließlich Host und Zuschauern | LAN, Radmin VPN |
+| **1.0.0-rc.12** · Vorabversion | Geoplanetical **1.3.0** · Steam-Build 27629646 | 2–8 einschließlich Host und Zuschauern | LAN, Radmin VPN |
 
 [Installation](#installation) · [Sprache](#sprache-von-oberfläche-und-konsole) · [Updates](#updates) · [Erste Partie](#erste-partie) · [Funktionen](#funktionen) · [Spielstände](#spielstände) · [Hilfe](#hilfe)
 
@@ -18,21 +18,21 @@ Regiert gemeinsam ein Land, führt unterschiedliche Staaten oder verfolgt die Ka
 
 *Die Screenshots zeigen die russische Oberfläche von rc.7. Seit rc.9 richtet sich der Kalender immer nach dem langsamsten Spieler. Der separate Schalter dafür ist entfallen.*
 
-## Neu in rc.11
+## Neu in rc.12
 
-- Der Launcher unterstützt die öffentliche Steam-Version von Geoplanetical 1.2.9 (Build 27575788). Prüfe deine Installation mit `Проверить игру.cmd`.
-- Der Mod berechnet den Kriegsstand für beide Seiten nach den Regeln von 1.2.9.
-- Das Archiv liest Kontrollpunkte aus 1.2.9 und verwaltet automatische Sicherungen getrennt nach Spielversion.
-- Beim ersten Start wird die Standarddatei mit der Mod-Beschreibung aus rc.10 aktualisiert. Eigene Änderungen bleiben erhalten.
+- Der Launcher unterstützt die öffentliche Steam-Version von Geoplanetical 1.3.0 (Build 27629646). Prüfe deine Installation mit `Проверить игру.cmd`.
+- Der Mod berechnet den Kriegsstand für beide Seiten nach den Regeln von 1.3.0.
+- Das Archiv liest Kontrollpunkte aus 1.3.0 und verwaltet automatische Sicherungen getrennt nach Spielversion.
+- Beim ersten Start wird die Standarddatei mit der Mod-Beschreibung aus rc.11 aktualisiert. Eigene Änderungen bleiben erhalten.
 
-**Aktualisiert alle Clients und den dedizierten Server gemeinsam auf rc.11.** Behaltet für Geoplanetical 1.2.8 die Version rc.10 und eine separate Kopie der Kampagne.
+**Aktualisiert alle Clients und den dedizierten Server gemeinsam auf rc.12.** Behaltet für Geoplanetical 1.2.9 die Version rc.11 und eine separate Kopie der Kampagne.
 
-[Änderungsliste](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-Changes.md) · [Ergebnisse der Netzwerktests](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MP-rc.11-results.md)
+[Kompatibilitäts- und Netzwerktests (Russisch)](TESTING.md)
 
 ## Installation
 
-1. Installiere Geoplanetical **1.2.9** auf jedem PC. Vergleicht die Buildnummer des Spiels, die Mod-Version und die Liste der aktiven Mods.
-2. Öffne [Releases → v1.0.0-rc.11](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11), klappe **Assets** auf und lade **`Geoplanetical-Coop-1.0.0-rc.11-win64.zip`** herunter. Das Paket enthält den Launcher und die Laufzeitumgebung. **Source code** und **source.zip** sind für die Entwicklung gedacht.
+1. Installiere Geoplanetical **1.3.0** auf jedem PC. Vergleicht die Buildnummer des Spiels, die Mod-Version und die Liste der aktiven Mods.
+2. Verwende das Archiv **`Geoplanetical-Coop-1.0.0-rc.12-win64.zip`** herunter. Das Paket enthält den Launcher und die Laufzeitumgebung. **Source code** und **source.zip** sind für die Entwicklung gedacht.
 3. Schließe das Spiel. Entpacke die **gesamte ZIP-Datei** in einen eigenen Ordner, etwa `C:\Games\Geoplanetical MULTIPLAYER`. Die Ordner `web`, `mod` und `runtime` müssen neben der EXE liegen.
 4. Starte **`Geoplanetical-Coop.exe`**. Wähle im Hauptmenü **Mehrspieler**. Lass das Fenster des Launchers bis zum Beenden des Spiels geöffnet.
 
@@ -63,7 +63,7 @@ Findet der Launcher das Spiel nicht, öffne PowerShell im Mod-Ordner und gib das
 
 ## Sprache von Oberfläche und Konsole
 
-**In rc.11** öffnest du **Mehrspieler → ⚙ → Sprache**. Zur Auswahl stehen **Русский**, **English**, **Deutsch** und **简体中文** (vereinfachtes Chinesisch). Du kannst auch automatisch der Spielsprache folgen oder die teilweise französische Übersetzung nutzen.
+**In rc.12** öffnest du **Mehrspieler → ⚙ → Sprache**. Zur Auswahl stehen **Русский**, **English**, **Deutsch** und **简体中文** (vereinfachtes Chinesisch). Du kannst auch automatisch der Spielsprache folgen oder die teilweise französische Übersetzung nutzen.
 
 Jeder Teilnehmer kann die Sprache sofort wechseln, ohne den Raum zu verlassen. Spielernamen, Servernamen und Chatnachrichten bleiben unverändert. Neue Meldungen des Launchers erscheinen ebenfalls in der gewählten Sprache. Diagnosen des Spiels, von Windows oder von Drittbibliotheken können in ihrer ursprünglichen Sprache bleiben.
 
@@ -83,7 +83,7 @@ Der Launcher speichert die Einstellung unter `%LOCALAPPDATA%\Geoplanetical Coop\
 
 Beim ersten Start aktualisiert der Launcher die Standardbeschreibung der Mod im Profil. Falls der frühere Launcher beim Zurückwechseln seine alte `mod.json` verlangt, schließe das Spiel und sichere die aktuelle Datei separat. Kopiere anschließend die Originaldatei aus dem Ordner `mod` der früheren Version nach `%APPDATA%\Geoplanetical\mods\geoplanetical-coop`.
 
-**Seit rc.11** kann der Launcher öffentliche Releases ohne GitHub-Anmeldung und ohne Zugriff auf gespeicherte Git-Anmeldedaten abfragen.
+**Seit rc.12** kann der Launcher öffentliche Releases ohne GitHub-Anmeldung und ohne Zugriff auf gespeicherte Git-Anmeldedaten abfragen.
 
 1. Öffne im Hauptmenü **Mehrspieler → ⚙ → Updates**.
 2. Wähle für **rc**-Versionen **Stabil und Vorschau**. Der Kanal **Stabil** überspringt Vorabversionen.
@@ -94,7 +94,7 @@ Beim ersten Start aktualisiert der Launcher die Standardbeschreibung der Mod im 
 
 **Beim Start auf GitHub prüfen** aktiviert die Suche im Hintergrund. Die Installation bestätigst du selbst. Für Offline-Partien kannst du die Prüfung abschalten. Ein Kanalwechsel allein stellt keine frühere Version wieder her.
 
-Bei geschlossenem Spiel startet `Обновить.cmd` im Ordner des rc.11-Builds die Aktualisierung über den gewählten Kanal. Für Vorabversionen kannst du in PowerShell auch `.\Geoplanetical-Coop.exe --update --preview` ausführen.
+Bei geschlossenem Spiel startet `Обновить.cmd` im Ordner des rc.12-Builds die Aktualisierung über den gewählten Kanal. Für Vorabversionen kannst du in PowerShell auch `.\Geoplanetical-Coop.exe --update --preview` ausführen.
 
 Hat der Launcher die vorige Version aufbewahrt, schließe das Spiel und starte `Откатить.cmd`, um sie wiederherzustellen. Die Spielversion in Steam bleibt gleich.
 
@@ -258,7 +258,7 @@ Bewege den Mauszeiger für Details über die Schaltfläche. Ein grüner Globus s
 
 1. Wähle während der Kampagne **Mehrspieler → Eigene Kopie speichern** oder **Esc → Speichern**. Für ein bestimmtes Datum pausiere vorher mit der **Leertaste**.
 2. Gib einem neuen Speicherplatz einen Namen und warte auf die Schreibbestätigung. Nach der Übertragung liegt ein normaler `.gsav`-Spielstand auf deinem PC.
-3. Verlasse die Kampagne und die Lobby. Lade den Spielstand im normalen Menü von Geoplanetical 1.2.9. Du kannst ohne Mod und Host im Einzelspielermodus mit deinem Land und deiner Partei ab dem Zeitpunkt der Kopie fortfahren.
+3. Verlasse die Kampagne und die Lobby. Lade den Spielstand im normalen Menü von Geoplanetical 1.3.0. Du kannst ohne Mod und Host im Einzelspielermodus mit deinem Land und deiner Partei ab dem Zeitpunkt der Kopie fortfahren.
 
 Deine Einzelspielerpartie entwickelt sich unabhängig von der gemeinsamen Kampagne. Geschlossene Friedensverträge bleiben bestehen. Offene Angebote verbleiben in der Netzwerkpartie. In deiner Kopie läuft der Krieg weiter und du kannst mit der KI verhandeln. Chat, Einladung und Spielerliste sind in der persönlichen Datei nicht enthalten. Zuschauer können keine eigenen Spielstände anlegen.
 
@@ -285,7 +285,7 @@ Der Host kann über das normale Menü speichern. **Mehrspieler → Jetzt sichern
 <details>
 <summary>Alte Kampagnen fortsetzen und Rollen wiederherstellen</summary>
 
-Sichere die Kampagne vor dem Update. Das Archiv liest Kontrollpunkte aus 1.2.7, 1.2.8 und 1.2.9. Das Spiel prüft die Kompatibilität beim Laden. Speichere in einem neuen Slot und teste ihn, bevor du das Original löschst.
+Sichere die Kampagne vor dem Update. Das Archiv liest Kontrollpunkte aus 1.2.7, 1.2.8, 1.2.9 und 1.3.0. Das Spiel prüft die Kompatibilität beim Laden. Speichere in einem neuen Slot und teste ihn, bevor du das Original löschst.
 
 Bei Spielständen aus 0.5.0 und 0.5.1 sucht die Mod auf dem PC des Hosts den neuesten Eintrag zur Besetzung für Kampagne und Datum. Die Zuordnung erfolgt über lokale Profile, unabhängig vom Chatnamen. Prüfe die vorgeschlagene Rolle und klicke auf **Bereit**. Vor dem Einstieg kannst du die Rolle ändern. Ist die Besetzung unbekannt, wählt die Rollen von Hand. Zuschauer bekommen auch dann kein Land, wenn im alten Eintrag eines stand.
 

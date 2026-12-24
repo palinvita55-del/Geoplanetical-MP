@@ -2,13 +2,13 @@
 
 [Русский](../README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · **Español**
 
-**[Descargar para Windows x64](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-win64.zip)** · [Página de la versión](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11) · [Descargar las 9 capturas](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
+**[GitHub Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)** · [Descargar las 9 capturas](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MULTIPLAYER-1.0.0-rc.11-screenshots.zip)
 
 Gobierna un país con tus amigos, dirige tu propio Estado o sigue la campaña desde el globo terráqueo. En un mismo país podéis compartir el control del partido gobernante o elegir partidos distintos y negociar en canales privados.
 
 | Versión del mod | Versión del juego | Plazas | Conexión |
 | --- | --- | --- | --- |
-| **1.0.0-rc.11** · versión preliminar | Geoplanetical **1.2.9** · compilación de Steam 27575788 | 2–8, incluidos el anfitrión y los espectadores | LAN, Radmin VPN |
+| **1.0.0-rc.12** · versión preliminar | Geoplanetical **1.3.0** · compilación de Steam 27629646 | 2–8, incluidos el anfitrión y los espectadores | LAN, Radmin VPN |
 
 [Instalación](#instalación) · [Idioma](#idioma-de-la-interfaz-y-la-consola) · [Actualización](#actualización) · [Primera partida](#primera-partida) · [Funciones](#funciones) · [Partidas guardadas](#partidas-guardadas) · [Ayuda](#ayuda)
 
@@ -18,21 +18,21 @@ Gobierna un país con tus amigos, dirige tu propio Estado o sigue la campaña de
 
 *Esta guía usa los nombres de los botones en inglés. Las capturas muestran la interfaz rusa de rc.7. Desde rc.9, el calendario siempre se sincroniza con el jugador más lento y ya no hay un interruptor para activar esta opción.*
 
-## Novedades de rc.11
+## Novedades de rc.12
 
-- El lanzador admite la versión pública de Geoplanetical 1.2.9 en Steam (compilación 27575788). Comprueba la instalación con `Проверить игру.cmd`.
-- El mod calcula la puntuación de guerra para ambos bandos según las reglas de la versión 1.2.9.
-- El archivo admite puntos de control de la versión 1.2.9 y conserva las copias automáticas por separado para cada versión del juego.
-- Al iniciar el mod por primera vez se actualiza el archivo de descripción estándar de rc.10. Se conservan los archivos personalizados.
+- El lanzador admite la versión pública de Geoplanetical 1.3.0 en Steam (compilación 27629646). Comprueba la instalación con `Проверить игру.cmd`.
+- El mod calcula la puntuación de guerra para ambos bandos según las reglas de la versión 1.3.0.
+- El archivo admite puntos de control de la versión 1.3.0 y conserva las copias automáticas por separado para cada versión del juego.
+- Al iniciar el mod por primera vez se actualiza el archivo de descripción estándar de rc.11. Se conservan los archivos personalizados.
 
-**Todos los jugadores y el servidor dedicado deben actualizarse a rc.11 al mismo tiempo.** Para Geoplanetical 1.2.8, conserva rc.10 y una copia de la campaña.
+**Todos los jugadores y el servidor dedicado deben actualizarse a rc.12 al mismo tiempo.** Para Geoplanetical 1.2.9, conserva rc.11 y una copia de la campaña.
 
-[Lista de cambios](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-Coop-1.0.0-rc.11-Changes.md) · [Resultados de las pruebas de red](https://github.com/palinvita55-del/Geoplanetical-MP/releases/download/v1.0.0-rc.11/Geoplanetical-MP-rc.11-results.md)
+[Pruebas de compatibilidad y de red (en ruso)](TESTING.md)
 
 ## Instalación
 
-1. Instala Geoplanetical **1.2.9** en cada equipo. Comprobad que todos tenéis la misma compilación del juego, la misma versión del mod y los mismos mods activos.
-2. Abre [Releases → v1.0.0-rc.11](https://github.com/palinvita55-del/Geoplanetical-MP/releases/tag/v1.0.0-rc.11), despliega **Assets** y descarga **`Geoplanetical-Coop-1.0.0-rc.11-win64.zip`**. Incluye el lanzador y el entorno de ejecución. Los archivos **Source code** y **source.zip** son para desarrollo.
+1. Instala Geoplanetical **1.3.0** en cada equipo. Comprobad que todos tenéis la misma compilación del juego, la misma versión del mod y los mismos mods activos.
+2. Usa el archivo **`Geoplanetical-Coop-1.0.0-rc.12-win64.zip`**. Incluye el lanzador y el entorno de ejecución. Los archivos **Source code** y **source.zip** son para desarrollo.
 3. Cierra el juego. Extrae **todo el ZIP** en una carpeta independiente, por ejemplo `C:\Games\Geoplanetical MULTIPLAYER`. Deja las carpetas `web`, `mod` y `runtime` junto al EXE.
 4. Ejecuta **`Geoplanetical-Coop.exe`**. En el menú principal selecciona **Multiplayer**. Deja el lanzador abierto hasta salir del juego.
 
@@ -63,7 +63,7 @@ Si el lanzador no encuentra el juego, abre PowerShell en la carpeta del mod e in
 
 ## Idioma de la interfaz y la consola
 
-**En rc.11**, abre **Multiplayer → ⚙ → Language**. Puedes elegir **Русский**, **English**, **Deutsch** o **简体中文** (chino simplificado), seguir automáticamente el idioma del juego o usar la traducción parcial al francés. La interfaz aún no incluye español. Para seguir los pasos de esta guía, selecciona **English**.
+**En rc.12**, abre **Multiplayer → ⚙ → Language**. Puedes elegir **Русский**, **English**, **Deutsch** o **简体中文** (chino simplificado), seguir automáticamente el idioma del juego o usar la traducción parcial al francés. La interfaz aún no incluye español. Para seguir los pasos de esta guía, selecciona **English**.
 
 Cada participante puede cambiar el idioma de inmediato sin salir de la sala. Los nombres de los jugadores y servidores y los mensajes del chat se conservan tal como se escribieron. El cambio también se aplica a los nuevos mensajes del lanzador. Los diagnósticos del juego, de Windows y de otras bibliotecas pueden conservar su idioma original.
 
@@ -83,7 +83,7 @@ El lanzador guarda la preferencia en `%LOCALAPPDATA%\Geoplanetical Coop\language
 
 En el primer inicio, el lanzador actualiza el descriptor del mod en tu perfil. Si al volver a una versión anterior el lanzador pide su antiguo `mod.json`, cierra el juego, guarda aparte el archivo actual y copia el original desde la carpeta `mod` de la versión anterior a `%APPDATA%\Geoplanetical\mods\geoplanetical-coop`.
 
-**Las versiones a partir de rc.11** pueden consultar las versiones públicas sin iniciar sesión en GitHub ni pedir las credenciales guardadas de Git.
+**Las versiones a partir de rc.12** pueden consultar las versiones públicas sin iniciar sesión en GitHub ni pedir las credenciales guardadas de Git.
 
 1. Desde el menú principal, abre **Multiplayer → ⚙ → Updates**.
 2. Para recibir versiones **rc**, elige **Stable and preview**. El canal **Stable** omite las preliminares.
@@ -94,7 +94,7 @@ En el primer inicio, el lanzador actualiza el descriptor del mod en tu perfil. S
 
 **Check GitHub at startup** busca actualizaciones en segundo plano. Tú confirmas la instalación. Puedes desactivar la búsqueda para jugar sin conexión. Cambiar de canal no restaura una versión anterior.
 
-Con el juego cerrado, ejecuta `Обновить.cmd` en la carpeta de la compilación de rc.11 para usar el canal elegido. Para versiones preliminares también puedes ejecutar `.\Geoplanetical-Coop.exe --update --preview` en PowerShell.
+Con el juego cerrado, ejecuta `Обновить.cmd` en la carpeta de la compilación de rc.12 para usar el canal elegido. Para versiones preliminares también puedes ejecutar `.\Geoplanetical-Coop.exe --update --preview` en PowerShell.
 
 Si el lanzador conservó la versión anterior, cierra el juego y ejecuta `Откатить.cmd` para restaurarla. La versión del juego en Steam se mantiene.
 
@@ -258,7 +258,7 @@ Pasa el puntero por el botón para ver los detalles. El globo verde indica una c
 
 1. Durante la campaña, elige **Multiplayer → Save a personal copy** o **Esc → Save**. Para guardar una fecha exacta, pulsa antes la **barra espaciadora**.
 2. Pon nombre a una ranura nueva y espera la confirmación de escritura. Al finalizar la transferencia tendrás un archivo `.gsav` normal en tu equipo.
-3. Sal de la campaña y de la sala. Carga la partida desde el menú habitual de Geoplanetical 1.2.9. Puedes jugar en solitario sin el mod ni el anfitrión. Seguirás con tu país y partido desde el momento de la copia.
+3. Sal de la campaña y de la sala. Carga la partida desde el menú habitual de Geoplanetical 1.3.0. Puedes jugar en solitario sin el mod ni el anfitrión. Seguirás con tu país y partido desde el momento de la copia.
 
 Tu partida avanza de forma independiente. Los tratados aceptados se conservan. Las ofertas pendientes quedan en la partida en red. En tu copia la guerra continúa y puedes negociar con la IA. La copia personal excluye el chat, la invitación y la lista de jugadores. Los espectadores no pueden crear copias personales.
 
@@ -285,7 +285,7 @@ El anfitrión puede guardar desde el menú habitual. **Multiplayer → Back up n
 <details>
 <summary>Continuar una campaña antigua y recuperar los roles</summary>
 
-Haz una copia de la campaña antes de actualizar. El archivo lee puntos de control de las versiones 1.2.7, 1.2.8 y 1.2.9. El juego comprueba la compatibilidad al cargar. Guarda la partida en una ranura nueva y pruébala antes de eliminar el original.
+Haz una copia de la campaña antes de actualizar. El archivo lee puntos de control de las versiones 1.2.7, 1.2.8, 1.2.9 y 1.3.0. El juego comprueba la compatibilidad al cargar. Guarda la partida en una ranura nueva y pruébala antes de eliminar el original.
 
 Para partidas de 0.5.0 y 0.5.1, el mod busca en el equipo del anfitrión la última lista de participantes que coincida con la campaña y la fecha. Las plazas se recuperan según los perfiles locales, independientemente del nombre en el chat. Comprueba el rol sugerido y pulsa **Ready**. Puedes cambiarlo antes de entrar. Si se desconoce la lista, elegid los roles a mano. Los espectadores quedan sin país aunque la lista antigua les asignara uno.
 
