@@ -20,7 +20,7 @@
 
 ## rc.12 更新内容
 
-- 启动器支持 Steam 公开版 Geoplanetical 1.3.0（构建号 27629646）。运行 `Проверить игру.cmd` 可检查游戏版本。
+- 启动器支持 Steam 公开版 Geoplanetical 1.3.0（构建号 27629646）。运行 `Check Game.cmd` 可检查游戏版本。
 - 冲突双方的战争分数均按 1.3.0 版规则计算。
 - 存档库支持 1.3.0 检查点，并按游戏版本分别保留自动备份。
 - 首次启动时，启动器会更新 rc.11 的标准模组描述文件，保留用户修改过的文件。
@@ -94,9 +94,9 @@
 
 勾选**启动时检查 GitHub**可启用后台检查。安装前仍需你确认。离线游玩时可关闭检查。切换频道不会自动回退版本。
 
-游戏关闭时，可在 rc.12 构建目录中运行 `Обновить.cmd`，使用当前所选频道。要检查预览版，也可以在 PowerShell 中运行 `.\Geoplanetical-Coop.exe --update --preview`。
+游戏关闭时，可在 rc.12 构建目录中运行 `Update.cmd`，使用当前所选频道。要检查预览版，也可以在 PowerShell 中运行 `.\Geoplanetical-Coop.exe --update --preview`。
 
-如果启动器保留了上一版本，请关闭游戏并运行 `Откатить.cmd` 回退。Steam 中的游戏版本保持不变。
+如果启动器保留了上一版本，请关闭游戏并运行 `Rollback.cmd` 回退。Steam 中的游戏版本保持不变。
 
 更新后请从主文件夹运行 EXE，保留 `versions` 子目录。移动整个安装目录后请修改 Steam 中的路径。更新后首次保存时请使用新存档位。回退到 rc.5 需要 Geoplanetical 1.2.7。
 
@@ -308,7 +308,7 @@
 | GitHub 返回 404 或启动器提示访问错误 | 前往[发布列表](https://github.com/palinvita55-del/Geoplanetical-MP/releases)手动下载 **win64.zip**，参见[更新](#更新)。 |
 | 找不到**多人游戏**按钮 | 运行模组 EXE，检查**模组 → Geoplanetical MULTIPLAYER**，然后重启游戏。尝试 **Ctrl + Shift + H** 和 **Ctrl + Shift + R**。 |
 | 找不到房间 | 检查网卡并尝试使用邀请。可信专用网络中，游戏使用 TCP 41941，搜索房间使用 UDP 41942。 |
-| 更新后无法加入 | 核对游戏、模组和其他已启用模组的版本。运行 `Проверить файлы.cmd` 和 `Проверить игру.cmd`，检查是否与脚本类模组冲突。 |
+| 更新后无法加入 | 核对游戏、模组和其他已启用模组的版本。运行 `Verify Files.cmd` 和 `Check Game.cmd`，检查是否与脚本类模组冲突。 |
 | 日期不再变化 | 将鼠标悬停在**多人游戏**上。出现玩家姓名时，请等待同步完成，游戏会自动继续。如已暂停，请按**空格键**。 |
 | 加入者掉线 | 保持游戏打开以便重连。重启后选择**加入 → 最近加入**。若房主重建了房间，请索取新邀请。 |
 
@@ -347,7 +347,7 @@
 
 ## 更多资料
 
-[120 项功能及限制（俄语）](../ВОЗМОЖНОСТИ.md) · [开发者测试指南（俄语）](TESTING.md) · [截图库](screenshots) · [所有版本](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
+[120 项功能及限制（俄语）](../FEATURES.md) · [开发者测试指南（俄语）](TESTING.md) · [截图库](screenshots) · [所有版本](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
 
 ## 从源码构建
 

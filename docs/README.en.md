@@ -20,7 +20,7 @@ Run a country with friends, lead rival nations or follow the campaign on the glo
 
 ## What changed in rc.12
 
-- The launcher supports the public Steam build of Geoplanetical 1.3.0 (27629646). Run `Проверить игру.cmd` to check your installation.
+- The launcher supports the public Steam build of Geoplanetical 1.3.0 (27629646). Run `Check Game.cmd` to check your installation.
 - War scores now use the 1.3.0 calculation for both sides of a conflict.
 - The archive accepts 1.3.0 checkpoints and keeps automatic backups separately for each game version.
 - On first launch the standard rc.11 mod descriptor is updated. Custom files are preserved.
@@ -94,9 +94,9 @@ On first launch, the launcher updates the standard mod descriptor in your profil
 
 **Check GitHub at startup** checks in the background. You confirm each installation. Disable checks for offline play. Changing channels alone does not roll back the mod.
 
-With the game closed, run `Обновить.cmd` in the rc.12 build folder to use the selected channel. For previews, you can also run `.\Geoplanetical-Coop.exe --update --preview` in PowerShell.
+With the game closed, run `Update.cmd` in the rc.12 build folder to use the selected channel. For previews, you can also run `.\Geoplanetical-Coop.exe --update --preview` in PowerShell.
 
-If the launcher kept the previous version, close the game and run `Откатить.cmd` to restore it. The Steam game version stays the same.
+If the launcher kept the previous version, close the game and run `Rollback.cmd` to restore it. The Steam game version stays the same.
 
 After updating, run the EXE from the main folder and keep the `versions` subfolders intact. Adjust the Steam path if you move the installation. Use a new save slot the first time you save. Rolling back to rc.5 requires Geoplanetical 1.2.7.
 
@@ -308,7 +308,7 @@ A `.gcpack` export transfers a multiplayer campaign. It may include the roster, 
 | GitHub returns 404 or the launcher reports an access error | Download **win64.zip** manually from [Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases). See [Updates](#updates). |
 | **Multiplayer** is missing | Start the mod EXE, check **Mods → Geoplanetical MULTIPLAYER** and restart the game. Try **Ctrl + Shift + H** and **Ctrl + Shift + R**. |
 | A guest cannot find the room | Check adapters and try an invite. On a trusted private network the game uses TCP 41941 and discovery uses UDP 41942. |
-| Joining fails after an update | Compare the game, mod and other enabled mods. Run `Проверить файлы.cmd` and `Проверить игру.cmd`. Check for conflicts with script mods. |
+| Joining fails after an update | Compare the game, mod and other enabled mods. Run `Verify Files.cmd` and `Check Game.cmd`. Check for conflicts with script mods. |
 | The date is stuck | Hover over **Multiplayer**. If a name appears, wait for that player to sync. Play resumes automatically. If paused, press **Space**. |
 | A guest disconnects | Keep the game open to reconnect. After restarting, choose **Join → Recent**. Ask for a new invite if the host recreated the room. |
 
@@ -347,7 +347,7 @@ To disable the mod, turn it off under **Mods** and restart the game. To remove i
 
 ## Further reading
 
-[120 features and limitations (Russian)](../ВОЗМОЖНОСТИ.md) · [Developer tests (Russian)](TESTING.md) · [Gallery](screenshots) · [All releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
+[120 features and limitations (Russian)](../FEATURES.md) · [Developer tests (Russian)](TESTING.md) · [Gallery](screenshots) · [All releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
 
 ## Build from source
 

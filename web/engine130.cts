@@ -25,7 +25,7 @@ function prepare(game:string) {
     const bundle = join(assetRoot, 'simulation-worker.bundle.js');
     const raw = readFileSync(bundle);
     if (hash('sha256', raw) !== checksum) {
-        throw Error('Эта версия мода требует Geoplanetical 1.3.0, сборку 27629646. Проверьте обновления игры и запустите «Обновить.cmd» в папке мода.');
+        throw Error('Эта версия мода требует Geoplanetical 1.3.0, сборку 27629646. Проверьте обновления игры и запустите «Update.cmd» в папке мода.');
     }
     const source = raw.toString('utf8');
     // Match the affected instructions with unique surrounding context.

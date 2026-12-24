@@ -20,7 +20,7 @@ Regiert gemeinsam ein Land, führt unterschiedliche Staaten oder verfolgt die Ka
 
 ## Neu in rc.12
 
-- Der Launcher unterstützt die öffentliche Steam-Version von Geoplanetical 1.3.0 (Build 27629646). Prüfe deine Installation mit `Проверить игру.cmd`.
+- Der Launcher unterstützt die öffentliche Steam-Version von Geoplanetical 1.3.0 (Build 27629646). Prüfe deine Installation mit `Check Game.cmd`.
 - Der Mod berechnet den Kriegsstand für beide Seiten nach den Regeln von 1.3.0.
 - Das Archiv liest Kontrollpunkte aus 1.3.0 und verwaltet automatische Sicherungen getrennt nach Spielversion.
 - Beim ersten Start wird die Standarddatei mit der Mod-Beschreibung aus rc.11 aktualisiert. Eigene Änderungen bleiben erhalten.
@@ -94,9 +94,9 @@ Beim ersten Start aktualisiert der Launcher die Standardbeschreibung der Mod im 
 
 **Beim Start auf GitHub prüfen** aktiviert die Suche im Hintergrund. Die Installation bestätigst du selbst. Für Offline-Partien kannst du die Prüfung abschalten. Ein Kanalwechsel allein stellt keine frühere Version wieder her.
 
-Bei geschlossenem Spiel startet `Обновить.cmd` im Ordner des rc.12-Builds die Aktualisierung über den gewählten Kanal. Für Vorabversionen kannst du in PowerShell auch `.\Geoplanetical-Coop.exe --update --preview` ausführen.
+Bei geschlossenem Spiel startet `Update.cmd` im Ordner des rc.12-Builds die Aktualisierung über den gewählten Kanal. Für Vorabversionen kannst du in PowerShell auch `.\Geoplanetical-Coop.exe --update --preview` ausführen.
 
-Hat der Launcher die vorige Version aufbewahrt, schließe das Spiel und starte `Откатить.cmd`, um sie wiederherzustellen. Die Spielversion in Steam bleibt gleich.
+Hat der Launcher die vorige Version aufbewahrt, schließe das Spiel und starte `Rollback.cmd`, um sie wiederherzustellen. Die Spielversion in Steam bleibt gleich.
 
 Starte nach dem Update die EXE aus dem Hauptordner und behalte die Unterordner `versions` bei. Passe den Steam-Pfad an, wenn du die Installation verschiebst. Speichere beim ersten Mal in einem neuen Slot. Für die Rückkehr zu rc.5 brauchst du Geoplanetical 1.2.7.
 
@@ -308,7 +308,7 @@ Ein `.gcpack`-Export dient der Weitergabe einer Mehrspielerkampagne. Er kann die
 | GitHub meldet 404 oder der Launcher einen Zugriffsfehler | Lade **win64.zip** manuell unter [Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases) herunter. Siehe [Updates](#updates). |
 | Die Schaltfläche **Mehrspieler** fehlt | Starte die Mod-EXE, prüfe **Mods → Geoplanetical MULTIPLAYER** und starte das Spiel neu. Probiere **Strg + Umschalt + H** und **Strg + Umschalt + R**. |
 | Der Gast findet den Raum nicht | Prüft die Adapter und nutzt eine Einladung. Im vertrauenswürdigen privaten Netz verwendet das Spiel TCP 41941 und die Raumsuche UDP 41942. |
-| Beitritt nach einem Update abgelehnt | Vergleicht Spiel, Mod und die übrigen aktiven Mods. Starte `Проверить файлы.cmd` und `Проверить игру.cmd`. Prüfe Konflikte mit Skript-Mods. |
+| Beitritt nach einem Update abgelehnt | Vergleicht Spiel, Mod und die übrigen aktiven Mods. Starte `Verify Files.cmd` und `Check Game.cmd`. Prüfe Konflikte mit Skript-Mods. |
 | Das Datum bleibt stehen | Zeige auf **Mehrspieler**. Erscheint ein Name, warte auf die Synchronisierung. Das Spiel läuft danach automatisch weiter. Bei einer Pause drücke die **Leertaste**. |
 | Ein Gast verliert die Verbindung | Lass das Spiel für die Wiederverbindung offen. Nach einem Neustart wähle **Beitreten → Zuletzt besucht**. Wurde der Raum neu erstellt, fordere eine neue Einladung an. |
 
@@ -347,7 +347,7 @@ Zum vorübergehenden Deaktivieren schalte die Mod unter **Mods** aus und starte 
 
 ## Weitere Informationen
 
-[120 Funktionen und Einschränkungen (Russisch)](../ВОЗМОЖНОСТИ.md) · [Entwicklertests (Russisch)](TESTING.md) · [Galerie](screenshots) · [Alle Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
+[120 Funktionen und Einschränkungen (Russisch)](../FEATURES.md) · [Entwicklertests (Russisch)](TESTING.md) · [Galerie](screenshots) · [Alle Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
 
 ## Aus dem Quellcode bauen
 

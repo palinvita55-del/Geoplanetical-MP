@@ -20,7 +20,7 @@ Gobierna un país con tus amigos, dirige tu propio Estado o sigue la campaña de
 
 ## Novedades de rc.12
 
-- El lanzador admite la versión pública de Geoplanetical 1.3.0 en Steam (compilación 27629646). Comprueba la instalación con `Проверить игру.cmd`.
+- El lanzador admite la versión pública de Geoplanetical 1.3.0 en Steam (compilación 27629646). Comprueba la instalación con `Check Game.cmd`.
 - El mod calcula la puntuación de guerra para ambos bandos según las reglas de la versión 1.3.0.
 - El archivo admite puntos de control de la versión 1.3.0 y conserva las copias automáticas por separado para cada versión del juego.
 - Al iniciar el mod por primera vez se actualiza el archivo de descripción estándar de rc.11. Se conservan los archivos personalizados.
@@ -94,9 +94,9 @@ En el primer inicio, el lanzador actualiza el descriptor del mod en tu perfil. S
 
 **Check GitHub at startup** busca actualizaciones en segundo plano. Tú confirmas la instalación. Puedes desactivar la búsqueda para jugar sin conexión. Cambiar de canal no restaura una versión anterior.
 
-Con el juego cerrado, ejecuta `Обновить.cmd` en la carpeta de la compilación de rc.12 para usar el canal elegido. Para versiones preliminares también puedes ejecutar `.\Geoplanetical-Coop.exe --update --preview` en PowerShell.
+Con el juego cerrado, ejecuta `Update.cmd` en la carpeta de la compilación de rc.12 para usar el canal elegido. Para versiones preliminares también puedes ejecutar `.\Geoplanetical-Coop.exe --update --preview` en PowerShell.
 
-Si el lanzador conservó la versión anterior, cierra el juego y ejecuta `Откатить.cmd` para restaurarla. La versión del juego en Steam se mantiene.
+Si el lanzador conservó la versión anterior, cierra el juego y ejecuta `Rollback.cmd` para restaurarla. La versión del juego en Steam se mantiene.
 
 Tras actualizar, inicia el EXE desde la carpeta principal y conserva las subcarpetas `versions`. Si mueves la instalación, corrige la ruta en Steam. Guarda por primera vez en una ranura nueva. Volver a rc.5 requiere Geoplanetical 1.2.7.
 
@@ -308,7 +308,7 @@ El archivo `.gcpack` sirve para transferir una campaña multijugador. Puede incl
 | GitHub devuelve 404 o el lanzador indica un error de acceso | Descarga **win64.zip** manualmente desde [Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases). Consulta [Actualización](#actualización). |
 | Falta el botón **Multiplayer** | Ejecuta el EXE del mod, comprueba **Mods → Geoplanetical MULTIPLAYER** y reinicia el juego. Prueba **Ctrl + Shift + H** y **Ctrl + Shift + R**. |
 | El invitado no encuentra la sala | Revisad los adaptadores y usad una invitación. En la red privada de confianza, el juego usa TCP 41941 y la búsqueda, UDP 41942. |
-| Se rechaza la entrada tras actualizar | Comparad las versiones del juego, del mod y los demás mods activos. Ejecuta `Проверить файлы.cmd` y `Проверить игру.cmd`. Busca conflictos con mods que usen scripts. |
+| Se rechaza la entrada tras actualizar | Comparad las versiones del juego, del mod y los demás mods activos. Ejecuta `Verify Files.cmd` y `Check Game.cmd`. Busca conflictos con mods que usen scripts. |
 | La fecha no avanza | Pasa el puntero por **Multiplayer**. Si aparece un nombre, espera a que termine la sincronización. La partida continuará sola. Si está en pausa, pulsa la **barra espaciadora**. |
 | Un invitado pierde la conexión | Deja el juego abierto para reconectar. Tras reiniciar, elige **Join → Recent**. Si el anfitrión ha vuelto a crear la sala, pide otra invitación. |
 
@@ -347,7 +347,7 @@ Para desactivar el mod, desmárcalo en **Mods** y reinicia el juego. Para quitar
 
 ## Más información
 
-[120 funciones y limitaciones (en ruso)](../ВОЗМОЖНОСТИ.md) · [Pruebas para desarrolladores (en ruso)](TESTING.md) · [Galería](screenshots) · [Todas las versiones](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
+[120 funciones y limitaciones (en ruso)](../FEATURES.md) · [Pruebas para desarrolladores (en ruso)](TESTING.md) · [Galería](screenshots) · [Todas las versiones](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
 
 ## Compilar desde el código fuente
 

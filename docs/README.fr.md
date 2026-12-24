@@ -20,7 +20,7 @@ Gouvernez un pays avec vos amis, dirigez des États différents ou suivez la cam
 
 ## Nouveautés de rc.12
 
-- Le lanceur prend en charge la version publique de Geoplanetical 1.3.0 sur Steam (build 27629646). Vérifiez votre installation avec `Проверить игру.cmd`.
+- Le lanceur prend en charge la version publique de Geoplanetical 1.3.0 sur Steam (build 27629646). Vérifiez votre installation avec `Check Game.cmd`.
 - Le calcul du score de guerre suit les règles de la version 1.3.0 pour les deux camps.
 - L’archive lit les points de contrôle de la version 1.3.0 et conserve séparément les sauvegardes automatiques de chaque version.
 - Au premier lancement, le fichier de description standard du mod rc.11 est mis à jour. Les fichiers personnalisés sont préservés.
@@ -94,9 +94,9 @@ Au premier démarrage, le lanceur met à jour le fichier de description du mod d
 
 **Vérifier GitHub au démarrage** lance la recherche en arrière-plan. Vous confirmez chaque installation. Désactivez la vérification pour jouer hors ligne. Changer de canal ne rétablit pas une ancienne version.
 
-Lorsque le jeu est fermé, exécutez `Обновить.cmd` dans le dossier de la version compilée depuis rc.12 pour utiliser le canal choisi. Pour les préversions, vous pouvez aussi exécuter `.\Geoplanetical-Coop.exe --update --preview` dans PowerShell.
+Lorsque le jeu est fermé, exécutez `Update.cmd` dans le dossier de la version compilée depuis rc.12 pour utiliser le canal choisi. Pour les préversions, vous pouvez aussi exécuter `.\Geoplanetical-Coop.exe --update --preview` dans PowerShell.
 
-Si le lanceur a conservé la version précédente, fermez le jeu et lancez `Откатить.cmd` pour la restaurer. La version du jeu dans Steam reste la même.
+Si le lanceur a conservé la version précédente, fermez le jeu et lancez `Rollback.cmd` pour la restaurer. La version du jeu dans Steam reste la même.
 
 Après la mise à jour, lancez l’EXE depuis le dossier principal et conservez les sous-dossiers `versions`. Si vous déplacez l’installation, corrigez le chemin dans Steam. Utilisez un nouvel emplacement pour votre première sauvegarde. Revenir à rc.5 nécessite Geoplanetical 1.2.7.
 
@@ -308,7 +308,7 @@ L’export `.gcpack` permet de transférer une campagne multijoueur. Il peut con
 | GitHub renvoie une erreur 404 ou le lanceur signale un refus d’accès | Téléchargez **win64.zip** manuellement depuis [Releases](https://github.com/palinvita55-del/Geoplanetical-MP/releases). Voir [Mise à jour](#mise-à-jour). |
 | Le bouton **Multijoueur** manque | Lancez l’EXE du mod, vérifiez **Mods → Geoplanetical MULTIPLAYER** et redémarrez le jeu. Essayez **Ctrl + Maj + H** et **Ctrl + Maj + R**. |
 | Un invité ne trouve pas le salon | Vérifiez les adaptateurs et utilisez une invitation. Sur un réseau privé de confiance, le jeu utilise TCP 41941 et la recherche de salons UDP 41942. |
-| Accès refusé après une mise à jour | Comparez le jeu, le mod et les autres mods actifs. Lancez `Проверить файлы.cmd` et `Проверить игру.cmd`. Recherchez des conflits avec les mods qui utilisent des scripts. |
+| Accès refusé après une mise à jour | Comparez le jeu, le mod et les autres mods actifs. Lancez `Verify Files.cmd` et `Check Game.cmd`. Recherchez des conflits avec les mods qui utilisent des scripts. |
 | La date reste bloquée | Survolez **Multijoueur**. Si un nom apparaît, attendez la fin de la synchronisation. La partie reprendra automatiquement. En cas de pause, appuyez sur la **barre d’espace**. |
 | Un invité perd la connexion | Laissez le jeu ouvert pour la reconnexion. Après un redémarrage, choisissez **Rejoindre → Недавние** (sessions récentes). Si l’hôte a recréé le salon, demandez une nouvelle invitation. |
 
@@ -347,7 +347,7 @@ Pour désactiver le mod, décochez-le dans **Mods** et redémarrez le jeu. Pour 
 
 ## Pour aller plus loin
 
-[120 fonctionnalités et limites (en russe)](../ВОЗМОЖНОСТИ.md) · [Tests pour les développeurs (en russe)](TESTING.md) · [Galerie](screenshots) · [Toutes les versions](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
+[120 fonctionnalités et limites (en russe)](../FEATURES.md) · [Tests pour les développeurs (en russe)](TESTING.md) · [Galerie](screenshots) · [Toutes les versions](https://github.com/palinvita55-del/Geoplanetical-MP/releases)
 
 ## Compiler à partir des sources
 
